@@ -1,0 +1,64 @@
+# BLR Calibration Portal
+
+The calibration portal runs locally at http://127.0.0.1:5176. The frontend uses React 19, the App Router, vinext and Vite 8, following the UDP frontend stack. React renders the sign-in and dashboard shells. The existing calibration forms, calculations, print layouts and PDF generators run as browser JavaScript. The Node API uses MySQL 8.4 and InnoDB transactions.
+
+## Running locally
+
+Use Node 22.13 or newer. The private MySQL launcher targets macOS with Homebrew. Install MySQL with `brew install mysql@8.4`. Run these commands from this repository.
+
+```sh
+npm ci
+node scripts/local-mysql.mjs
+npm run db:init -- --admin
+npm run build
+npm start
+```
+
+The admin bootstrap is for a fresh installation. It creates a random password and writes the email and password to `~/Library/Application Support/CalibPortal/local-login.txt` with owner-only permissions. On this machine the account is already provisioned. For subsequent starts use `node scripts/local-mysql.mjs` and `npm start`. Use `npm run dev` for Vite development with hot reload after stopping the built server on the same port. After a backend or asset change, rebuild before running `npm start`.
+
+The private MySQL instance accepts connections through an owner-protected Unix socket. Data, database connection settings and the local mail folder live outside the repository in `~/Library/Application Support/CalibPortal`. To use another MySQL instance, provision an empty database, set `DATABASE_URL` in the environment or `.env.local`, then run `npm run db:init`. The account needs schema permissions for initialization and read/write access for normal operation. For another local installation path, set `MYSQLD` to the server binary.
+
+## Application coverage
+
+| Area | Migrated behavior |
+| --- | --- |
+| Sign-in and users | Email/password verification, password setup and one-use reset links, inactive-user checks, admin/technical-manager permissions, separate payroll access, inactivity timeout and logout. Sessions use HttpOnly same-site cookies. Imported compatible password hashes upgrade on successful login. |
+| Employees and customers | Create and update employees, activate/deactivate accounts, customer onboarding, contacts and aliases, customer search and audit history. |
+| Quotations | Catalog and price history, multiple item types, charges, GST, discounts, rounding, revisions, quotation PDFs, admin email approval and email history. |
+| Service request forms | Quote-linked and standalone SRFs, Lab and Onsite, NABL and Non-NABL, device quantities, checklists, review, edit, print and document links. |
+| Billing | Manual and linked invoices, partial billing by device, multiple SRFs, invoice revisions, archived invoices, tax treatment, payment QR, eligible signatures, PDF preview and download. |
+| Letterhead and reports | Calibration workbook/CSV input, NABL, Non-NABL and plain report output, PDF generation and history. The separate Reports navigation tile retains its original placeholder. |
+| Payroll | Salary workbook input, monthly calculations, individual and combined payslips, history and Excel audit workbooks with a summary, employee sheets and formulas. |
+| Dashboard | Quarterly quotation and invoice metrics, quotation trends, role-aware navigation, filters and local time display. |
+
+## Importing existing records
+
+The running local instance starts with a local administrator and empty business modules. For a real migration, export the operational and salary Google workbooks separately as XLSX. Import into a fresh MySQL database. Skip the admin bootstrap when the operational workbook already contains users. Use the same database configuration for all commands.
+
+```sh
+npm run db:init
+npm run db:import -- main "/path/to/calibration.xlsx"
+npm run db:import -- salary "/path/to/payroll.xlsx"
+```
+
+The importer preserves worksheet names, column headers, extra columns, row positions, dates, cached formula values and zero-padded identifiers. Each workbook import runs as one transaction. A populated destination sheet, unsupported cell value or formula missing its cached value aborts the import. The source workbook supplies the calculated values. MySQL does not execute arbitrary spreadsheet formulas after import. Back up the destination before a real cutover and reconcile users, document numbers, totals, audit history and representative payroll periods against the exports.
+
+MySQL stores each source row as a JSON cell array indexed by workbook, table and row number. This preserves historical schemas and custom columns. Multi-module operations acquire a shared InnoDB lock row before checking balances, revisions and sequence numbers. This first port favors consistency and compatibility. Measure concurrency and query performance with representative data before moving a multi-user production workload.
+
+## Email and payroll configuration
+
+Set local variables in `.env.local` and restart the app. Use environment variables or a secret store for deployed credentials.
+
+| Setting | Purpose |
+| --- | --- |
+| APP_URL | Base URL for password reset links. Defaults to the local portal. |
+| SMTP_URL, SMTP_FROM | SMTP transport and sender for password resets. With SMTP unset, the app saves an EML file under the private local mail folder. |
+| QUOTATION_EMAIL_FROM, QUOTATION_EMAIL_SENDER_NAME, QUOTATION_EMAIL_REPLY_TO | Authorized quotation sender, display name and reply address. |
+| GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET, GMAIL_OAUTH_REFRESH_TOKEN | Gmail credentials for sending approved quotations with PDF attachments. Use a token authorized for the configured mailbox and Gmail send scope. |
+| SALARY_ACCESS_EMAILS | Optional comma-separated payroll access list. Defaults to the two accounts allowed by the original application. The local bootstrap administrator does not acquire salary access through its role. |
+
+## Verification
+
+`npm test` uses the private local MySQL socket to create a uniquely named temporary test database and removes it afterward. Tests use generated credentials and synthetic XLSX fixtures. They cover workbook import, role gates, employee and customer changes, audit logs, concurrent quotation creation, quote-to-SRF conversion, linked partial billing, invoice retries/revisions/archival, letterhead history, payroll XLSX contents, email request construction, reset-token reuse and logout. The Gmail transport is simulated and reset emails go to a temporary local folder.
+
+Browser checks on the built app covered sign-in, reopening the session, seven module entry points, invoice PDF generation and rendering, quotation PDF generation, NABL letterhead PDF generation and logout. Live Gmail/SMTP delivery, production workbook reconciliation, production-scale load and every historical document layout require validation with the intended data and credentials.
