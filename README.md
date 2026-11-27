@@ -33,7 +33,7 @@ The private MySQL instance accepts connections through an owner-protected Unix s
 
 ## Importing existing records
 
-The running local instance starts with a local administrator and empty business modules. For a real migration, export the operational and salary Google workbooks separately as XLSX. Import into a fresh MySQL database. Skip the admin bootstrap when the operational workbook already contains users. Use the same database configuration for all commands.
+A fresh installation starts with a local administrator and empty business modules. The local restore on 19 November 2026 imported the operational and salary workbooks and retained the bootstrap administrator. The original XLSX exports, before-restore SQL backup, restored data dump and reconciliation report are under the local Application Support folder in `CalibPortal/imports/restore-qcGNda/`. For a real migration, export the operational and salary Google workbooks separately as XLSX. Import into a fresh MySQL database. Skip the admin bootstrap when the operational workbook already contains users. Use the same database configuration for all commands.
 
 ```sh
 npm run db:init
@@ -41,7 +41,7 @@ npm run db:import -- main "/path/to/calibration.xlsx"
 npm run db:import -- salary "/path/to/payroll.xlsx"
 ```
 
-The importer preserves worksheet names, column headers, extra columns, row positions, dates, cached formula values and zero-padded identifiers. Each workbook import runs as one transaction. A populated destination sheet, unsupported cell value or formula missing its cached value aborts the import. The source workbook supplies the calculated values. MySQL does not execute arbitrary spreadsheet formulas after import. Back up the destination before a real cutover and reconcile users, document numbers, totals, audit history and representative payroll periods against the exports.
+The importer preserves worksheet names, column headers, extra columns, row positions, dates, cached formula values and zero-padded identifiers. Each workbook import runs as one transaction. A populated destination sheet, unsupported cell value or formula missing its cached value aborts the import. The source workbook supplies the calculated values. Excel error cells keep their displayed error text. Payroll month keys retain their month format, and timestamp columns use the source portal’s Asia/Kolkata time zone. MySQL does not execute arbitrary spreadsheet formulas after import. Back up the destination before a real cutover and reconcile users, document numbers, totals, audit history and representative payroll periods against the exports.
 
 MySQL stores each source row as a JSON cell array indexed by workbook, table and row number. This preserves historical schemas and custom columns. Multi-module operations acquire a shared InnoDB lock row before checking balances, revisions and sequence numbers. This first port favors consistency and compatibility. Measure concurrency and query performance with representative data before moving a multi-user production workload.
 
