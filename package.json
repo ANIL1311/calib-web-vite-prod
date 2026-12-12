@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vinext dev --hostname 127.0.0.1 --port 5176",
     "build": "vinext build",
-    "start": "vinext start --hostname 127.0.0.1 --port 5176",
+    "start": "vinext start",
     "db:init": "node --env-file-if-exists=.env.local scripts/init.mjs",
     "db:import": "node --env-file-if-exists=.env.local scripts/import.mjs",
     "test": "node --test",
