@@ -1,6 +1,6 @@
 # BLR Calibration Portal
 
-The calibration portal runs locally at http://127.0.0.1:5176. The frontend uses React 19, the App Router, vinext and Vite 8, following the UDP frontend stack. React renders the sign-in and dashboard shells. The existing calibration forms, calculations, print layouts and PDF generators run as browser JavaScript. The Node API uses MySQL 8.4 and InnoDB transactions.
+The production server defaults to port 3000 and uses the `PORT` environment variable when provided. The development server runs locally at http://127.0.0.1:5176. The frontend uses React 19, the App Router, vinext and Vite 8, following the UDP frontend stack. React renders the sign-in and dashboard shells. The existing calibration forms, calculations, print layouts and PDF generators run as browser JavaScript. The Node API uses MySQL 8.4 and InnoDB transactions.
 
 ## Running locally
 
@@ -17,6 +17,12 @@ npm start
 The admin bootstrap is for a fresh installation. It creates a random password and writes the email and password to `~/Library/Application Support/CalibPortal/local-login.txt` with owner-only permissions. On this machine the account is already provisioned. For subsequent starts use `node scripts/local-mysql.mjs` and `npm start`. Use `npm run dev` for Vite development with hot reload after stopping the built server on the same port. After a backend or asset change, rebuild before running `npm start`.
 
 The private MySQL instance accepts connections through an owner-protected Unix socket. Data, database connection settings and the local mail folder live outside the repository in `~/Library/Application Support/CalibPortal`. To use another MySQL instance, provision an empty database, set `DATABASE_URL` in the environment or `.env.local`, then run `npm run db:init`. The account needs schema permissions for initialization and read/write access for normal operation. For another local installation path, set `MYSQLD` to the server binary.
+
+## AWS deployment
+
+Deploy the `calib-portal` directory as the application root. Install all dependencies (including dev dependencies), run `npm run build`, and use `npm start` to run the built application. The server listens on `0.0.0.0` and honors the platform's `PORT`; set `PORT=5176` locally if you want to retain the previous production-server port. The build and start commands require the packages listed in `devDependencies`, including vinext and Vite.
+
+Create a MySQL database reachable from the application and configure `DATABASE_URL` as `mysql://user:password@host:3306/database` (URL-encode special characters in credentials). Import the SQL dump into the empty target database, for example `mysql -h HOST -u USER -p DATABASE < backup.sql`. The dump contains application and payroll data, so transfer and store it securely and do not include it in the deployment ZIP. Set `APP_URL` to the public HTTPS URL and configure email settings below. Check the target MySQL version and connectivity before importing, and take a fresh export at cutover if local data has changed.
 
 ## Application coverage
 
