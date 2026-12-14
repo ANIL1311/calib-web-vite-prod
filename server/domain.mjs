@@ -155,7 +155,8 @@ const INSTRUMENT_CATALOG_HEADERS = [
   "First Used At",
   "First Used By",
   "Last Used At",
-  "Last Used By"
+  "Last Used By",
+  "Active"
 ];
 const CUSTOMER_HEADERS = [
   "Customer Record ID",
@@ -2405,10 +2406,11 @@ function getQuotationInstrumentCatalog_() {
       scope: String(valueAt_(row, find("Scope")) || "").trim(),
       rangeModel: String(valueAt_(row, find("Range / Model")) || "").trim(),
       usageCount: Number(valueAt_(row, find("Usage Count")) || 0),
-      lastUsedAt: toClientCellValue_(valueAt_(row, find("Last Used At")))
+      lastUsedAt: toClientCellValue_(valueAt_(row, find("Last Used At"))),
+      active: !isInactiveUserStatus_(valueAt_(row, find("Active")))
     };
   }).filter(function(record) {
-    return record.name;
+    return record.name && record.active;
   }).sort(function(a, b) {
     return a.name.localeCompare(b.name);
   });
@@ -2450,6 +2452,11 @@ function syncQuotationInstrumentCatalog_(items, userEmail) {
       last_used_by: userEmail
     };
     const row = buildSrfRow_(headerInfo.displayHeaders, values);
+    if (existingRow) {
+      headerInfo.normalizedHeaders.forEach(function(header, index) {
+        if (!Object.hasOwn(values, header)) row[index] = existingRow[index] ?? "";
+      });
+    }
 
     if (existingRow) {
       existingRows[existingIndex] = row;
@@ -4641,7 +4648,8 @@ function invoiceStateCodes_() {
   if (nameIndex < 0) return {};
   return rows.slice(headerIndex+1).reduce(function(map,row) {
     const code=String(row[codeIndex] || '').trim();
-    if (/^\d{1,2}$/.test(code) && row[nameIndex]) map[code.padStart(2,'0')]=String(row[nameIndex]).trim();
+    const activeIndex=headers.indexOf('active');
+    if (/^\d{1,2}$/.test(code) && row[nameIndex] && (activeIndex < 0 || !isInactiveUserStatus_(row[activeIndex]))) map[code.padStart(2,'0')]=String(row[nameIndex]).trim();
     return map;
   },{});
 }
@@ -4837,7 +4845,82 @@ function archiveInvoice(invoiceNo, revision, reason, token) {
 
 }
 
+// Reference records remain in their original rows so historical documents and
+// catalog backfills do not revive entries an administrator has removed.
+function referenceAdmin_(token) {
+  const auth = requireSession_(token);
+  if (!auth.ok) throw new Error(auth.message);
+  if (!isAdminRole_(auth.session)) throw new Error('Only administrators can manage reference data.');
+}
+function referenceSheet_(kind) {
+  if (kind === 'instrument') return getInstrumentCatalogSheet_();
+  if (kind !== 'state') throw new Error('Unknown reference list.');
+  const sheet = book('main').getSheets().find(s => ['state_code','state_codes','statecode'].includes(normalizeHeader_(s.getName()))) || getOrCreateSheet_('State code', ['Code','State / Union Territory']);
+  syncHeaderColumns_(sheet, ['Code','State / Union Territory','Active']);
+  return sheet;
+}
+function referenceRows_(kind) {
+  const sheet=referenceSheet_(kind), rows=sheet.getDataRange().getValues();
+  const headers=rows[0].map(normalizeHeader_);
+  const index=kind==='instrument' ? headers.indexOf('instrument_name') : headers.indexOf('code');
+  const nameIndex=kind==='instrument' ? index : headers.findIndex(h=>h.includes('state') && !h.includes('code'));
+  if (index<0 || nameIndex<0) throw new Error('Reference table has missing columns.');
+  return rows.slice(1).map((row,i)=>({
+    id:i+2, revision:digestHex_(JSON.stringify(row)),
+    name:String(row[nameIndex] ?? '').trim(),
+    code:kind==='state' && String(row[index] ?? '').trim() ? String(row[index]).trim().padStart(2,'0') : '',
+    quotationType:String(valueAt_(row,headers.indexOf('quotation_type')) || ''),
+    scope:String(valueAt_(row,headers.indexOf('scope')) || ''),
+    rangeModel:String(valueAt_(row,headers.indexOf('range_model')) || ''),
+    active:!isInactiveUserStatus_(valueAt_(row,headers.indexOf('active')))
+  })).filter(r=>r.name && (kind!=='state' || r.code));
+}
+function getReferenceData(kind,token) {
+  try { referenceAdmin_(token); return {success:true,records:referenceRows_(kind)}; }
+  catch(e) {return {success:false,message:e.message};}
+}
+function saveReferenceData(kind,payload,token) {
+  try {
+    referenceAdmin_(token);
+    const sheet=referenceSheet_(kind), rows=sheet.getDataRange().getValues(), headers=rows[0].map(normalizeHeader_);
+    const existing=referenceRows_(kind), id=Number(payload?.id || 0);
+    const current=id ? existing.find(r=>r.id===id) : null;
+    if(id && (!current || current.revision!==payload.revision)) throw new Error('This record changed. Refresh and try again.');
+    const name=String(payload?.name || '').trim();
+    if(!name || name.length>200) throw new Error('Enter a name of up to 200 characters.');
+    const code=String(payload?.code || '').trim();
+    if(kind==='state' && !/^\d{1,2}$/.test(code)) throw new Error('State code must be one or two digits.');
+    const key=kind==='state' ? code.padStart(2,'0') : normalizeHeader_(name);
+    if(existing.some(r=>r.id!==id && (kind==='state' ? r.code===key : normalizeHeader_(r.name)===key))) throw new Error('A record with this '+(kind==='state'?'code':'name')+' already exists, including removed records.');
+    const record=id ? rows[id-1].slice() : Array(headers.length).fill('');
+    while(record.length<headers.length) record.push('');
+    function put(header,value){const i=headers.indexOf(header);if(i>=0)record[i]=value;}
+    if(kind==='instrument') {
+      const type=String(payload?.quotationType || '').trim(), scope=String(payload?.scope || '').trim();
+      if(type && type!==current?.quotationType && !['Calibration','Mapping','Service','Service & Calibration','Sales','Sales & Calibration'].includes(type)) throw new Error('Select a valid quotation type.');
+      if(scope && scope!==current?.scope && !['NABL','Non-NABL/ISO'].includes(scope)) throw new Error('Select a valid scope.');
+      const range=String(payload?.rangeModel || '').trim(); if(range.length>200) throw new Error('Range / model is too long.');
+      put('instrument_name',name);put('quotation_type',type);put('scope',scope);put('range_model',range);
+    } else {
+      put('code',key);const ni=headers.findIndex(h=>h.includes('state') && !h.includes('code'));record[ni]=name;
+    }
+    put('active',payload?.active===false?'No':'Yes');
+    if(id) {
+      if(kind==='instrument' && normalizeHeader_(current.name)!==normalizeHeader_(name)) {
+        const previous=rows[id-1].slice();
+        while(previous.length<headers.length) previous.push('');
+        previous[headers.indexOf('active')]='No';
+        sheet.appendRow(previous);
+      }
+      sheet.getRange(id,1,1,headers.length).setValues([record]);
+    } else sheet.appendRow(record);
+    return {success:true,records:referenceRows_(kind)};
+  } catch(e) {return {success:false,message:e.message};}
+}
+
 export const operations = {
+  getReferenceData,
+  saveReferenceData,
   requestPasswordReset,
   setPasswordFromReset,
   touchSession,

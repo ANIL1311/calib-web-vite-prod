@@ -39,6 +39,8 @@ Create a MySQL database reachable from the application and configure `DATABASE_U
 
 ## Importing existing records
 
+Administrators can maintain the instrument catalog and invoice state codes from **Reference data** in the portal. The lists support search, adding, editing, removing, and restoring entries. Removing an entry hides it from new quotations or invoice lookups; it does not change historical documents. Existing blank `Active` values are treated as active. Renamed instruments retain a removed copy of their old name so the quotation history cannot recreate it during catalog backfill.
+
 A fresh installation starts with a local administrator and empty business modules. The local restore on 19 November 2026 imported the operational and salary workbooks and retained the bootstrap administrator. The original XLSX exports, before-restore SQL backup, restored data dump and reconciliation report are under the local Application Support folder in `CalibPortal/imports/restore-qcGNda/`. For a real migration, export the operational and salary Google workbooks separately as XLSX. Import into a fresh MySQL database. Skip the admin bootstrap when the operational workbook already contains users. Use the same database configuration for all commands.
 
 ```sh

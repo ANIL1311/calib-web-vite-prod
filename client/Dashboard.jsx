@@ -118,6 +118,10 @@ export default function Dashboard({context}) {
             </span>
           </button>
           </>}
+          {context.isAdmin && <button className="moduleTile" type="button" onClick={()=>window.openFromSidebar(window.loadReferenceData)} title="Reference data">
+            <span className="moduleCode">RD</span>
+            <span><strong>Reference data</strong><span>Manage instruments and state codes</span></span>
+          </button>}
           {context.hasSalaryAccess && <>
           <button className="moduleTile" type="button" onClick={()=>window.openFromSidebar(window.loadSalarySection)} title="Salary Slips">
             <span className="moduleCode">PAY</span>

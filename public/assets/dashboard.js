@@ -207,9 +207,10 @@ const CURRENT_USER = window.portalContext.user;
         { code: "CU", name: "Customers", description: "Onboard and search customer records.", action: "loadCustomersModule()", admin: true },
         { code: "EM", name: "Employees", description: "Maintain employee records and application access.", action: "loadEmployees()", admin: true },
         { code: "PAY", name: "Salary Slips", description: "Prepare confidential monthly salary slips.", action: "loadSalarySection()", admin: true },
-        { code: "IN", name: "Invoices", description: "Access and track billing documents.", action: "openModule('Invoices', 'IN')", admin: true }
+        { code: "IN", name: "Invoices", description: "Access and track billing documents.", action: "openModule('Invoices', 'IN')", admin: true },
+        { code: "RD", name: "Reference data", description: "Manage instruments and state codes.", action: "loadReferenceData()", onlyAdmin: true }
       ];
-      return modules.filter(function(module) { return module.code === 'PAY' ? CURRENT_HAS_SALARY_ACCESS : !module.admin || CURRENT_HAS_FULL_ACCESS; });
+      return modules.filter(function(module) { return module.code === 'PAY' ? CURRENT_HAS_SALARY_ACCESS : module.onlyAdmin ? CURRENT_IS_ADMIN : !module.admin || CURRENT_HAS_FULL_ACCESS; });
     }
 
     function showDashboard() {
@@ -8526,6 +8527,64 @@ const CURRENT_USER = window.portalContext.user;
       catch (error) {
         setLetterheadProgress(error && error.message ? error.message : "Unable to generate the letter head PDF.", true);
       }
+    }
+
+    let referenceKind = 'instrument';
+    let referenceRecords = [];
+    let referenceFilter = '';
+    let referencePage = 1;
+    function loadReferenceData(kind) {
+      if (!CURRENT_IS_ADMIN) return;
+      referenceKind = kind === 'state' ? 'state' : 'instrument';
+      referenceFilter = ''; referencePage = 1;
+      showLoading('Loading reference data', 'Please wait while records are refreshed.');
+      portalRpc.withSuccessHandler(function(result) {
+        if (!result || !result.success) return showError('Reference data unavailable', result?.message || 'Unable to load records.', 'loadReferenceData()');
+        referenceRecords = result.records || []; renderReferenceData();
+      }).withFailureHandler(function() { showError('Reference data unavailable', 'Unable to contact the server.', 'loadReferenceData()'); }).getReferenceData(referenceKind, getSessionToken());
+    }
+    function filterReferenceData() {
+      referenceFilter = document.getElementById('referenceSearch').value.trim().toLowerCase(); referencePage=1; renderReferenceData();
+    }
+    function renderReferenceData() {
+      const instrument=referenceKind==='instrument';
+      const filtered=referenceRecords.filter(r=>[r.name,r.code,r.quotationType,r.scope,r.rangeModel].some(v=>String(v||'').toLowerCase().includes(referenceFilter)));
+      const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)); referencePage=Math.min(referencePage,pages);
+      const entries=filtered.slice((referencePage-1)*PAGE_SIZE,referencePage*PAGE_SIZE);
+      setContent(`<div class="moduleHeader"><div><h2>Reference data</h2><p>Manage the instruments used in quotations and the state codes used in invoices.</p></div></div>
+        <div class="formActions"><button type="button" class="${instrument?'primaryButton':'secondaryButton'}" onclick="loadReferenceData('instrument')">Instrument catalog</button><button type="button" class="${!instrument?'primaryButton':'secondaryButton'}" onclick="loadReferenceData('state')">State codes</button></div>
+        <p>Removed entries are hidden from new documents and can be restored. Existing documents are preserved.</p>
+        <div class="formActions"><label class="field">Search<input id="referenceSearch" type="search" value="${escapeHtml(referenceFilter)}" onkeydown="if(event.key==='Enter') filterReferenceData()"></label><button class="secondaryButton" type="button" onclick="filterReferenceData()">Search</button><button class="primaryButton" type="button" onclick="editReferenceData(0)">Add ${instrument?'instrument':'state code'}</button></div>
+        <div class="tableWrap"><table><thead><tr>${instrument?'<th>Instrument</th><th>Type</th><th>Scope</th><th>Range / model</th>':'<th>Code</th><th>State / union territory</th>'}<th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${entries.map(r=>`<tr>${instrument?`<td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.quotationType||'—')}</td><td>${escapeHtml(r.scope||'—')}</td><td>${escapeHtml(r.rangeModel||'—')}</td>`:`<td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td>`}<td>${r.active?'Active':'Removed'}</td><td><button class="secondaryButton compactButton" type="button" onclick="editReferenceData(${r.id})">Edit</button> <button class="secondaryButton compactButton" type="button" onclick="toggleReferenceData(${r.id})">${r.active?'Remove':'Restore'}</button></td></tr>`).join('') || `<tr><td colspan="${instrument?6:4}">No matching records.</td></tr>`}</tbody></table></div>
+        <div class="formActions"><span>${filtered.length} record(s) · Page ${referencePage} of ${pages}</span><button class="secondaryButton compactButton" type="button" ${referencePage===1?'disabled':''} onclick="changeReferencePage(-1)">Previous</button><button class="secondaryButton compactButton" type="button" ${referencePage===pages?'disabled':''} onclick="changeReferencePage(1)">Next</button></div>`);
+    }
+    function changeReferencePage(delta) {referencePage+=delta;renderReferenceData();}
+    function editReferenceData(id) {
+      const r=referenceRecords.find(x=>x.id===id) || {id:0,name:'',code:'',quotationType:'',scope:'',rangeModel:'',active:true};
+      const instrument=referenceKind==='instrument';
+      const options=(values,current)=>[...values,...(current && !values.includes(current)?[current]:[])].map(v=>`<option value="${escapeHtml(v)}" ${v===current?'selected':''}>${escapeHtml(v||'Not specified')}</option>`).join('');
+      setContent(`<div class="moduleHeader"><div><h2>${id?'Edit':'Add'} ${instrument?'instrument':'state code'}</h2><p>Changes apply to new ${instrument?'quotations':'invoices'}.</p></div></div>
+        <form id="referenceForm" onsubmit="saveReferenceForm(event,${r.id})"><div class="formGrid">
+        ${instrument?'':`<label class="field">State code *<input id="referenceCode" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" required value="${escapeHtml(r.code)}"></label>`}
+        <label class="field">${instrument?'Instrument name':'State / union territory'} *<input id="referenceName" maxlength="200" required value="${escapeHtml(r.name)}"></label>
+        ${instrument?`<label class="field">Quotation type<select id="referenceType">${options(['','Calibration','Mapping','Service','Service & Calibration','Sales','Sales & Calibration'],r.quotationType)}</select></label><label class="field">Scope<select id="referenceScope">${options(['','NABL','Non-NABL/ISO'],r.scope)}</select></label><label class="field">Range / model<input id="referenceRange" maxlength="200" value="${escapeHtml(r.rangeModel)}"></label>`:''}</div>
+        <p id="referenceMessage" role="alert"></p><div class="formActions"><button class="primaryButton" type="submit">Save</button><button class="secondaryButton" type="button" onclick="renderReferenceData()">Cancel</button></div></form>`);
+      document.getElementById('referenceName').focus();
+    }
+    function saveReferenceForm(event,id) {
+      event.preventDefault(); const current=referenceRecords.find(r=>r.id===id);
+      const payload={id,revision:current?.revision,active:current?.active!==false,name:document.getElementById('referenceName').value,code:document.getElementById('referenceCode')?.value || '',quotationType:document.getElementById('referenceType')?.value || '',scope:document.getElementById('referenceScope')?.value || '',rangeModel:document.getElementById('referenceRange')?.value || ''};
+      const button=event.currentTarget.querySelector('button[type="submit"]'); button.disabled=true;
+      portalRpc.withSuccessHandler(function(result) {if(!result?.success){button.disabled=false;document.getElementById('referenceMessage').textContent=result?.message || 'Unable to save.';return;} referenceRecords=result.records;renderReferenceData();})
+        .withFailureHandler(function(){button.disabled=false;document.getElementById('referenceMessage').textContent='Unable to contact the server.';}).saveReferenceData(referenceKind,payload,getSessionToken());
+    }
+    async function toggleReferenceData(id) {
+      const record=referenceRecords.find(r=>r.id===id);if(!record)return;
+      const remove=record.active;
+      if(!await confirmAction({title:(remove?'Remove ':'Restore ')+record.name+'?',message:remove?'This entry will be hidden from new documents. Existing documents will not change.':'This entry will be available for new documents again.',confirmLabel:remove?'Remove':'Restore',danger:remove}))return;
+      portalRpc.withSuccessHandler(function(result){if(!result?.success){alert(result?.message || 'Unable to update.');return;}referenceRecords=result.records;renderReferenceData();})
+        .withFailureHandler(function(){alert('Unable to contact the server.');}).saveReferenceData(referenceKind,{...record,active:!remove},getSessionToken());
     }
 
     initializeDashboardChrome();
