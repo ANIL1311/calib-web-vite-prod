@@ -96,6 +96,22 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   const srf=await ok('createSRF',[{...draft,customerName:customer.name,quotationNo:no,reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
    calibrationAdjustments:'No',calibrationDueFrequency:'Annual',conformityRequired:'No',capacityNablScope:'Yes',receiptCondition:'Good',probableCompletionDate:'2026-12-01'}]);
   await ok('getSRFByNo',[srf.record.srfNo]);
+  const standalone=(await ok('createSRF',[{...draft,customerName:customer.name,quotationNo:'',reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
+   calibrationAdjustments:'No',calibrationDueFrequency:'Annual',conformityRequired:'No',capacityNablScope:'Yes',receiptCondition:'Good',probableCompletionDate:'2026-12-01'}])).record;
+  const nonNabl=(await ok('createSRF',[{...draft,customerName:customer.name,quotationNo:'',devices:draft.devices.map(device=>({...device,scope:'Non-NABL'})),reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
+   calibrationAdjustments:'No',calibrationDueFrequency:'Annual',conformityRequired:'No',capacityNablScope:'Yes',receiptCondition:'Good',probableCompletionDate:'2026-12-01'}])).record;
+  const otherCustomer=(await ok('createSRF',[{...draft,customerName:'Different customer',customerId:'OTHER',quotationNo:'',reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
+   calibrationAdjustments:'No',calibrationDueFrequency:'Annual',conformityRequired:'No',capacityNablScope:'Yes',receiptCondition:'Good',probableCompletionDate:'2026-12-01'}])).record;
+  assert.equal((await request('createQuotation',[{...quote,srfNo:standalone.srfNo+', '+otherCustomer.srfNo}],adminCookie)).body.success,false);
+  assert.equal((await ok('getSRFByNo',[standalone.srfNo])).record.quotationNo,'');
+  assert.equal((await request('createQuotation',[{...quote,srfNo:'missing'}],adminCookie)).body.success,false);
+  assert.equal((await request('createQuotation',[{...quote,customerId:'other',srfNo:standalone.srfNo}],adminCookie)).body.success,false);
+  const reverse=await ok('createQuotation',[{...quote,srfNo:standalone.srfNo+', '+nonNabl.srfNo}]);
+  assert.equal(reverse.record.srfNo,standalone.srfNo+', '+nonNabl.srfNo);
+  assert.equal((await ok('getSRFByNo',[nonNabl.srfNo])).record.quotationNo,reverse.record.quotationNo);
+  assert.equal((await ok('getSRFByNo',[standalone.srfNo])).record.quotationNo,reverse.record.quotationNo);
+  assert.equal((await request('createQuotation',[{...quote,srfNo:standalone.srfNo}],adminCookie)).body.success,false);
+
   const selection=await ok('getInvoiceSources',[[srf.record.srfNo],null,{customerName:customer.name,customerId:customer.id}]);
   const invoice={requestId:'qa-1',mode:'manual',gstPercent:18,fields:{customerName:customer.name,customerBillingAddress:'Lab road',invoiceDate:'2026-11-19'},
     items:[{description:'Gauge',quantity:2,unitPrice:100}]};

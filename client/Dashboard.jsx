@@ -24,29 +24,6 @@ export default function Dashboard({context}) {
   </header>
 
   <main className="dashboardShell">
-    <section className="overview" aria-label="Overview">
-      <div id="quotationValueMetric" className="metric isLoading">
-        <span>Quarterly quotation value</span>
-        <strong>Loading...</strong>
-        <small>Current quarter</small>
-      </div>
-      <div id="quotationCountMetric" className="metric isLoading">
-        <span>Quarterly quotations</span>
-        <strong>Loading...</strong>
-        <small>Current quarter</small>
-      </div>
-      <div id="invoiceValueMetric" className="metric isLoading">
-        <span>Quarterly invoice value</span>
-        <strong>Loading...</strong>
-        <small>Current quarter</small>
-      </div>
-      <div id="invoiceCountMetric" className="metric isLoading">
-        <span>Quarterly invoices</span>
-        <strong>Loading...</strong>
-        <small>Current quarter</small>
-      </div>
-    </section>
-
     <section id="workspace" className="workspace">
       <aside id="moduleRail" className="moduleRail">
         <div className="railHeader">

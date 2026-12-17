@@ -3506,6 +3506,27 @@ function createQuotation(obj, sessionToken) {
 
     const prepared = prepareQuotationData_(obj);
     if (!prepared.success) return prepared;
+    const srfNumbers = String(obj && obj.srfNo || "").split(",").map(function(no) { return no.trim(); }).filter(Boolean);
+    if (new Set(srfNumbers).size !== srfNumbers.length) return { success: false, message: "Select each SRF only once." };
+    const sourceSrfs = [];
+    if (srfNumbers.length) {
+      const srfSheet = getSrfSheet_();
+      const values = srfSheet.getDataRange().getValues();
+      const headers = values[0].map(normalizeHeader_);
+      const quotationValues = getQuotationSheet_().getDataRange().getValues();
+      const quotationHeaders = quotationValues[0].map(normalizeHeader_);
+      for (const srfNo of srfNumbers) {
+        const matches = values.map(function(row, index) { return index > 0 && String(valueAt_(row, headers.indexOf("srf_no"))).trim() === srfNo ? index : -1; }).filter(function(index) { return index > 0; });
+        if (matches.length !== 1) return { success: false, message: "SRF " + srfNo + " was not found uniquely. Please refresh the selection." };
+        const record = mapSrfRow_(headers, values[matches[0]]);
+        const alreadyLinked = quotationValues.slice(1).some(function(row) {
+          return String(valueAt_(row, quotationHeaders.indexOf("srf_no")) || "").split(",").some(function(no) { return no.trim() === srfNo; });
+        });
+        if (record.quotationNo || alreadyLinked) return { success: false, message: "SRF " + srfNo + " is already linked to a quotation. Please select another SRF." };
+        sourceSrfs.push({ record: record, row: matches[0] + 1 });
+      }
+      if (!invoiceSameCustomer_(sourceSrfs.map(function(source) { return source.record; }).concat([{customerId: obj.customerId, customerName: prepared.customerName}]))) return { success: false, message: "All selected SRFs and the quotation must belong to the same customer." };
+    }
     let quotationNo;
     let headerInfo;
     let row;
@@ -3517,9 +3538,17 @@ function createQuotation(obj, sessionToken) {
       row = buildSrfRow_(headerInfo.displayHeaders, quotationRowValues_(obj, prepared, {
         quotationNo: quotationNo,
         createdAt: new Date(),
-        createdBy: auth.session.email
+        createdBy: auth.session.email,
+        status: sourceSrfs.length ? "SRF Generated" : "Generated",
+        srfNo: srfNumbers.join(", "),
+        srfCreatedAt: sourceSrfs.length ? sourceSrfs[0].record.createdAt : ""
       }));
       sheet.appendRow(row);
+      if (sourceSrfs.length) {
+        const srfSheet = getSrfSheet_();
+        const srfHeaders = getHeaderInfo_(srfSheet).normalizedHeaders;
+        sourceSrfs.forEach(function(source) { srfSheet.getRange(source.row, srfHeaders.indexOf("quotation_no") + 1).setValue(quotationNo); });
+      }
     }
 
     const record = mapQuotationRow_(headerInfo.normalizedHeaders, row);

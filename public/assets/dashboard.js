@@ -226,22 +226,7 @@ const CURRENT_USER = window.portalContext.user;
             return `<button class="dashboardModuleTile" type="button" onclick="${module.action}"><span class="moduleCode">${escapeHtml(module.code)}</span><strong>${escapeHtml(module.name)}</strong><p>${escapeHtml(module.description)}</p></button>`;
           }).join("")}
         </section>
-        <section class="quotationTrendPanel" aria-labelledby="quotationTrendTitle">
-          <div class="quotationTrendHeader">
-            <div>
-              <h3 id="quotationTrendTitle">Quotation trend</h3>
-              <p>Quarterly quotation value and volume across the latest eight quarters.</p>
-            </div>
-            <div class="quotationTrendLegend" aria-label="Chart legend">
-              <span><i class="valueLine"></i>Quotation value</span>
-              <span><i class="countLine"></i>Quotation count</span>
-            </div>
-          </div>
-          <div id="quotationTrendChart" class="quotationTrendChart"><div class="trendEmpty">Loading quotation trend...</div></div>
-          <div id="quotationTrendInsights" class="quotationTrendInsights"></div>
-        </section>
       `);
-      if (dashboardMetricsData) renderQuotationTrend(dashboardMetricsData.quotationTrend);
     }
 
     function compactRupees(value) {
@@ -340,6 +325,29 @@ const CURRENT_USER = window.portalContext.user;
         return `<div class="trendInsight"><span>${escapeHtml(label)}</span><strong>${escapeHtml(item.label || "-")}</strong><small>Rs ${escapeHtml(formatCurrency(item.value))} · ${Number(item.count) || 0} quotations</small></div>`;
       };
       insights.innerHTML = insightMarkup("Highest quotation value month", highestValue) + insightMarkup("Highest quotation count month", highestCount);
+    }
+
+    function moduleMetricsMarkup(module) {
+      if (module === "srf") {
+        const now = new Date();
+        const current = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit"}).formatToParts(now);
+        const currentYear = Number(current.find(function(part) { return part.type === "year"; }).value);
+        const currentQuarter = Math.floor((Number(current.find(function(part) { return part.type === "month"; }).value) - 1) / 3);
+        const records = srfRecords.filter(function(record) {
+          const date = new Date(record.createdAt);
+          if (isNaN(date.getTime())) return false;
+          const parts = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit"}).formatToParts(date);
+          return Number(parts.find(function(part) { return part.type === "year"; }).value) === currentYear && Math.floor((Number(parts.find(function(part) { return part.type === "month"; }).value) - 1) / 3) === currentQuarter;
+        });
+        const detail = "Q" + (currentQuarter + 1) + " " + currentYear;
+        const count = function(scope) { return records.filter(function(record) { return srfRecordScope(record) === scope; }).length; };
+        return `<section class="overview moduleOverview" aria-label="Quarterly SRF metrics"><div class="metric"><span>Quarterly SRFs</span><strong>${records.length}</strong><small>${detail}</small></div><div class="metric"><span>NABL SRFs</span><strong>${count("NABL")}</strong><small>${detail}</small></div><div class="metric"><span>Non-NABL SRFs</span><strong>${count("Non-NABL")}</strong><small>${detail}</small></div></section>`;
+      }
+      const data = dashboardMetricsData && dashboardMetricsData[module === "quotation" ? "quotations" : "invoices"];
+      const detail = dashboardMetricsData ? (data && data.available === false ? "Invoice sheet not found" : dashboardMetricsData.quarterLabel || "Current quarter") : "Current quarter";
+      const prefix = module === "quotation" ? "quotation" : "invoice";
+      const title = module === "quotation" ? "quotation" : "invoice";
+      return `<section class="overview moduleOverview" aria-label="Quarterly ${title} metrics"><div id="${prefix}ValueMetric" class="metric ${data ? "" : "isLoading"}"><span>Quarterly ${title} value</span><strong>${data ? "Rs " + escapeHtml(formatCurrency(data.value)) : "Loading..."}</strong><small>${escapeHtml(detail)}</small></div><div id="${prefix}CountMetric" class="metric ${data ? "" : "isLoading"}"><span>Quarterly ${title}s</span><strong>${data ? Number(data.count || 0) : "Loading..."}</strong><small>${escapeHtml(detail)}</small></div></section>`;
     }
 
     function setDashboardMetric(id, value, detail) {
@@ -980,6 +988,7 @@ const CURRENT_USER = window.portalContext.user;
     function invoiceText(value) { return String(value == null ? '' : value).trim().replace(/\s+/g, ' ').toLowerCase(); }
     function invoiceBadge(text) { return '<span class="statusPill" style="white-space:normal;background:' + (text === 'Matched' ? '#dcfce7;color:#166534' : '#fff3cd;color:#744d00') + '">' + escapeHtml(text) + '</span>'; }
     function loadInvoices() {
+      loadDashboardMetrics();
       showLoading('Loading invoices', 'Loading invoices and quotations available for billing.');
       portalRpc.withSuccessHandler(function(r) {
         if (!r || !r.success) return showError('Invoices unavailable', r && r.message || 'Unable to load invoices.', 'loadInvoices()');
@@ -1001,7 +1010,7 @@ const CURRENT_USER = window.portalContext.user;
       const records=sourceRecords.map((record,index)=>({record,index})).sort((a,b)=>documentNumberCompareDesc(a.record,b.record,'invoiceNo'));
       const active=records.filter(item=>!item.record.archivedAt).length;
       const archived=records.length-active;
-      setContent(`<div class="invoiceHero"><div><span class="invoiceEyebrow">BILLING WORKSPACE</span><h2>${invoiceListArchived?'Archived / deleted invoices':'Invoices'}</h2><p>${invoiceListArchived?'Permanent history. Archived invoices are read-only and cannot be deleted again.':'Create, review and track your tax invoices.'}</p></div><div class="invoiceHeroActions"><button class="invoiceGenerateButton" onclick="showInvoiceModeDialog()">${invoiceGenerateButton()}</button><button class="secondaryButton" onclick="loadInvoices()">Refresh</button></div></div><div class="formActions" style="margin-bottom:18px"><button class="${invoiceListArchived?'secondaryButton':'primaryButton'}" onclick="invoiceListArchived=false;renderInvoiceList()">Active invoices (${active})</button><button class="${invoiceListArchived?'primaryButton':'secondaryButton'}" onclick="invoiceListArchived=true;renderInvoiceList()">Archived / deleted (${archived})</button></div>
+      setContent(`${moduleMetricsMarkup("invoice")}<div class="invoiceHero"><div><span class="invoiceEyebrow">BILLING WORKSPACE</span><h2>${invoiceListArchived?'Archived / deleted invoices':'Invoices'}</h2><p>${invoiceListArchived?'Permanent history. Archived invoices are read-only and cannot be deleted again.':'Create, review and track your tax invoices.'}</p></div><div class="invoiceHeroActions"><button class="invoiceGenerateButton" onclick="showInvoiceModeDialog()">${invoiceGenerateButton()}</button><button class="secondaryButton" onclick="loadInvoices()">Refresh</button></div></div><div class="formActions" style="margin-bottom:18px"><button class="${invoiceListArchived?'secondaryButton':'primaryButton'}" onclick="invoiceListArchived=false;renderInvoiceList()">Active invoices (${active})</button><button class="${invoiceListArchived?'primaryButton':'secondaryButton'}" onclick="invoiceListArchived=true;renderInvoiceList()">Archived / deleted (${archived})</button></div>
         ${invoiceFiltersMarkup()}<div class="tableWrap"><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Quotation / SRFs</th><th>Total</th>${invoiceListArchived?'<th>Archived by / date</th>':''}<th>Actions</th></tr></thead><tbody>${records.filter(({record})=>Boolean(record.archivedAt)===invoiceListArchived && invoiceMatchesFilter(record)).map(({record:r,index:i})=>`<tr><td>${escapeHtml(r.invoiceNo)}</td><td>${escapeHtml(String(r.invoiceDate).slice(0,10))}</td><td>${escapeHtml(r.customerName)}</td><td>${escapeHtml([r.quotationNo].concat(r.srfNos || []).filter(Boolean).join(' / ') || 'Standalone')}</td><td>Rs ${formatCurrency(r.grandTotal)}</td>${invoiceListArchived?`<td>${escapeHtml(r.archivedBy || '')}<br>${escapeHtml(new Date(r.archivedAt).toLocaleString())}<div>${escapeHtml(r.archiveReason || '')}</div></td>`:''}<td><div class="listRowActions">${r.legacy?'':`${r.archivedAt?'':`<button class="quotationIconButton" type="button" title="Edit invoice" aria-label="Edit invoice" onclick="editInvoice(${i})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l11-11-4-4L4 16zM13.5 6.5l4 4"></path></svg></button>`}<button class="quotationIconButton" type="button" title="PDF Preview" aria-label="PDF Preview" onclick="previewInvoicePdf(${i})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4 4V21.5H6z"></path><path d="M14 2.5v4h4M8.5 16.5h7M8.5 12.5h7"></path></svg></button>`}${CURRENT_IS_ADMIN && !r.archivedAt?`<button class="quotationIconButton danger" type="button" title="Delete invoice" aria-label="Delete invoice" onclick="confirmArchiveInvoice(${i})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"></path></svg></button>`:''}</div></td></tr>`).join('') || '<tr><td colspan="7">No invoices in this view.</td></tr>'}</tbody></table></div>`);
     }
     function confirmArchiveInvoice(index) {
@@ -1629,7 +1638,7 @@ const CURRENT_USER = window.portalContext.user;
       if (!payload.items.length) { document.getElementById('invoiceError').textContent='Include at least one item.'; return; }
       const button=document.getElementById('invoiceSaveButton'); button.disabled=true; button.textContent='Saving invoice…';
       const fail=message=>{button.disabled=false;button.innerHTML=invoiceDraft.invoiceNo ? 'Save changes →' : invoiceGenerateButton();document.getElementById('invoiceError').textContent=message;};
-      portalRpc.withSuccessHandler(function(r) { if(!r || !r.success) return fail(r && r.message || 'Unable to save invoice.'); invoiceWorkspace.records=invoiceWorkspace.records.filter(i=>i.invoiceNo!==r.record.invoiceNo); invoiceWorkspace.records.unshift(r.record); (invoiceWorkspace.srfs || []).forEach(s=>{if((r.record.srfNos || []).includes(s.srfNo))s.invoiceNo=r.record.invoiceNo;}); invoiceSignatureChoices.delete(r.record.invoiceNo); invoiceDraft=null; previewInvoicePdf(0); }).withFailureHandler(e=>fail(e.message || 'Unable to contact server. Retry to recover the same invoice.')).createInvoice(payload,getSessionToken());
+      portalRpc.withSuccessHandler(function(r) { if(!r || !r.success) return fail(r && r.message || 'Unable to save invoice.'); invoiceWorkspace.records=invoiceWorkspace.records.filter(i=>i.invoiceNo!==r.record.invoiceNo); invoiceWorkspace.records.unshift(r.record); (invoiceWorkspace.srfs || []).forEach(s=>{if((r.record.srfNos || []).includes(s.srfNo))s.invoiceNo=r.record.invoiceNo;}); invoiceSignatureChoices.delete(r.record.invoiceNo); invoiceDraft=null; loadDashboardMetrics(); previewInvoicePdf(0); }).withFailureHandler(e=>fail(e.message || 'Unable to contact server. Retry to recover the same invoice.')).createInvoice(payload,getSessionToken());
     }
     function editInvoice(index) {
       const r=invoiceWorkspace.records[index];
@@ -2149,6 +2158,7 @@ const CURRENT_USER = window.portalContext.user;
     }
 
     function loadQuotations(category) {
+      loadDashboardMetrics();
       showLoading("Loading quotations", "Please wait while quotation records are refreshed.");
 
       portalRpc
@@ -2195,6 +2205,7 @@ const CURRENT_USER = window.portalContext.user;
       }
 
       setContent(`
+        ${moduleMetricsMarkup("quotation")}
         <div class="panelHeader">
           <div>
             <h2>Quotation</h2>
@@ -2445,6 +2456,7 @@ const CURRENT_USER = window.portalContext.user;
       }
 
       setContent(`
+        ${moduleMetricsMarkup("quotation")}
         <div class="panelHeader">
           <div>
             <h2>${escapeHtml(categoryTitle)}</h2>
@@ -2571,17 +2583,105 @@ const CURRENT_USER = window.portalContext.user;
         .getQuotationAuditLog(record.quotationNo, getSessionToken());
     }
 
+    let quotationSourceSrfs = [];
     function showQuotationForm() {
+      showLoading("Loading SRFs", "Checking for SRFs without a quotation.");
+      portalRpc.withSuccessHandler(function(response) {
+        if (!response || !response.success) { showError("SRFs unavailable", (response && response.message) || "Unable to load SRFs.", "loadQuotations()"); return; }
+        quotationSourceSrfs = (response.records || []).filter(function(srf) {
+          return !srf.quotationNo && !quotationRecords.some(function(quote) {
+            return String(quote.srfNo || "").split(",").some(function(no) { return no.trim() === String(srf.srfNo).trim(); });
+          });
+        });
+        setContent(`<div class="panelHeader"><div><h2>New quotation</h2><p>Choose how to create this quotation.</p></div><button class="secondaryButton compactButton" onclick="renderQuotationList()">Back</button></div>
+          <div class="quotationCategoryGrid"><button class="quotationCategoryCard" type="button" onclick="startQuotationForm()"><strong>Fresh quotation</strong><span>Start a new quotation.</span></button>
+          <button class="quotationCategoryCard" type="button" onclick="chooseQuotationSrf()"><strong>Quotation against SRFs</strong><span>${quotationSourceSrfs.length} SRFs available without a quotation</span></button></div>`);
+      }).withFailureHandler(function() { showError("SRFs unavailable", "Unable to contact the server.", "loadQuotations()"); }).getSRFs(getSessionToken());
+    }
+    function quotationSrfsSameCustomer(records) {
+      const clean = function(value) { return String(value || "").trim().replace(/\s+/g, " ").toLowerCase(); };
+      const ids = records.map(function(record) { return clean(record.customerId); });
+      if (new Set(ids.filter(Boolean)).size > 1) return false;
+      if (ids.every(Boolean)) return true;
+      const names = records.map(function(record) { return clean(record.customerName); });
+      return names.every(Boolean) && new Set(names).size === 1;
+    }
+    let quotationSrfSelection = new Set(), quotationSrfCustomer = "";
+    function chooseQuotationSrf() {
+      quotationSrfSelection = new Set(); quotationSrfCustomer = "";
+      setContent(`<style>
+        .quoteSourceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin:20px 0}
+        .quoteSourceCard{border:1px solid #d6dce9;border-radius:14px;padding:18px;background:#fff;box-shadow:0 3px 12px #23345b0a}
+        .quoteSourceCard:has(input:checked){border:2px solid #6545a5;padding:17px;background:#f5f0ff;box-shadow:0 0 0 3px #6545a512}
+        .quoteSourceCard:has(input:focus-visible){outline:3px solid #6545a5;outline-offset:3px}
+        .quoteSourceTop{display:flex;align-items:center;gap:10px;cursor:pointer}.quoteSourceTop input{width:19px;height:19px;accent-color:#6545a5;flex-shrink:0}.quoteSourceTop strong{flex:1;overflow-wrap:anywhere}.quoteScope{font-size:12px;font-weight:700;padding:5px 9px;border-radius:20px;background:#e8e0f7;color:#513a83}
+        .quoteSourceFooter{position:sticky;bottom:0;background:#fff;border:1px solid #dce0ea;border-radius:14px;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;box-shadow:0 -4px 20px #25304b0a}
+      </style><div class="panelHeader"><div><h2>Select SRFs for quotation</h2><p>Choose one customer, then select their SRFs without quotations. NABL and non-NABL work can be combined.</p></div><button class="secondaryButton compactButton" onclick="showQuotationForm()">Back</button></div>
+        ${quotationSourceSrfs.length ? `<section class="filterPanel"><div class="filterGrid"><label class="field">Find customer<input id="quoteSourceCustomerSearch" type="search" placeholder="Search by name or customer ID" oninput="filterQuotationSourceCustomers()"></label><label class="field">Customer<select id="quoteSourceCustomer" onchange="filterQuotationSourceSrfs()"></select></label></div></section><section class="filterPanel" style="margin-top:16px"><div class="filterGrid"><label class="field">Search SRFs / devices<input id="quoteSourceSearch" type="search" placeholder="SRF number, device or serial number" oninput="filterQuotationSourceSrfs()"></label></div><div class="formActions"><button type="button" class="secondaryButton compactButton" onclick="selectVisibleQuotationSrfs()">Select shown SRFs</button><button type="button" class="secondaryButton compactButton" onclick="quotationSrfSelection.clear();filterQuotationSourceSrfs()">Clear selection</button><span id="quoteSourceCount" aria-live="polite"></span></div></section><div id="quoteSourceChoices" class="quoteSourceGrid"></div><div class="quoteSourceFooter"><strong id="quoteSourceSummary" aria-live="polite">No SRFs selected</strong><div class="formActions"><button class="secondaryButton" onclick="showQuotationForm()">Back</button><button id="quoteSourceContinue" class="primaryButton" disabled onclick="startSelectedSrfQuotation()">Continue to quotation →</button></div></div>` : `<p>No SRFs are available without a quotation. You can create a fresh quotation instead.</p><button class="primaryButton compactButton" onclick="startQuotationForm()">Fresh quotation</button>`}`);
+      if (quotationSourceSrfs.length) filterQuotationSourceCustomers();
+    }
+    function filterQuotationSourceCustomers() {
+      const search = invoiceText(document.getElementById("quoteSourceCustomerSearch").value);
+      const select = document.getElementById("quoteSourceCustomer"), current = select.value;
+      const entries = [...new Map(quotationSourceSrfs.filter(function(srf) { return invoiceText((srf.customerName || "") + " " + (srf.customerId || "")).includes(search); }).map(function(srf) { return [invoiceCustomerKey(srf), srf]; })).entries()];
+      select.innerHTML = '<option value="">Select customer</option>' + entries.map(function(entry) { const srf = entry[1]; return `<option value="${escapeHtml(entry[0])}">${escapeHtml(srf.customerName || "Unknown customer")}${srf.customerId ? " · " + escapeHtml(srf.customerId) : ""}</option>`; }).join("");
+      select.value = entries.some(function(entry) { return entry[0] === current; }) ? current : "";
+      filterQuotationSourceSrfs();
+    }
+    function filterQuotationSourceSrfs() {
+      const key = document.getElementById("quoteSourceCustomer").value;
+      if (key !== quotationSrfCustomer) { quotationSrfSelection.clear(); quotationSrfCustomer = key; }
+      const search = invoiceText(document.getElementById("quoteSourceSearch").value);
+      const matches = quotationSourceSrfs.map(function(srf, index) { return {srf: srf, index: index}; }).filter(function(entry) {
+        const srf = entry.srf;
+        const searchable = [srf.srfNo, srf.type].concat((srf.devices || []).map(function(device) { return [device.nomenclature, device.serialNo, device.idNo].join(" "); })).join(" ");
+        return key && invoiceCustomerKey(srf) === key && invoiceText(searchable).includes(search);
+      });
+      document.getElementById("quoteSourceCount").textContent = matches.length + " SRF(s) shown";
+      document.getElementById("quoteSourceChoices").innerHTML = matches.map(function(entry) {
+        const srf = entry.srf, devices = srf.devices || [];
+        return `<article class="quoteSourceCard"><label class="quoteSourceTop"><input type="checkbox" name="quotationSourceSrf" value="${entry.index}" ${quotationSrfSelection.has(entry.index) ? "checked" : ""} onchange="toggleQuotationSourceSrf(this)"><strong>${escapeHtml(srf.srfNo)}</strong><span class="quoteScope">${escapeHtml(srf.type || "Scope unspecified")}</span></label><p style="color:#677287;margin:14px 0 8px">${devices.length} device(s) · No quotation</p><details><summary style="cursor:pointer;color:#6545a5;font-weight:600">Preview devices</summary><div style="max-height:180px;overflow:auto;margin-top:8px">${devices.map(function(device) { return `<div style="border-top:1px solid #e5e5ed;padding:8px 0"><strong>${escapeHtml(device.nomenclature || "Device")}</strong><div style="color:#677287;font-size:13px">${escapeHtml([device.range, device.model, device.serialNo ? "Serial: " + device.serialNo : ""].filter(Boolean).join(" · "))}</div></div>`; }).join("") || "No device details available."}</div></details></article>`;
+      }).join("") || `<p style="padding:28px;color:#677287">${key ? "No eligible SRFs match your search for this customer." : "Select a customer to see their eligible SRFs."}</p>`;
+      updateQuotationSourceSelection();
+    }
+    function toggleQuotationSourceSrf(input) {
+      const index = Number(input.value);
+      if (input.checked) quotationSrfSelection.add(index); else quotationSrfSelection.delete(index);
+      updateQuotationSourceSelection();
+    }
+    function selectVisibleQuotationSrfs() {
+      document.querySelectorAll('input[name="quotationSourceSrf"]').forEach(function(input) { input.checked = true; quotationSrfSelection.add(Number(input.value)); });
+      updateQuotationSourceSelection();
+    }
+    function updateQuotationSourceSelection() {
+      const selected = [...quotationSrfSelection].map(function(index) { return quotationSourceSrfs[index]; });
+      document.getElementById("quoteSourceContinue").disabled = !selected.length;
+      document.getElementById("quoteSourceSummary").textContent = selected.length ? selected.length + " SRF(s) selected · " + selected.map(function(srf) { return srf.srfNo; }).join(", ") : "No SRFs selected";
+    }
+    function startSelectedSrfQuotation() {
+      const selected = [...quotationSrfSelection].map(function(index) { return quotationSourceSrfs[index]; });
+      if (!selected.length) { alert("Please select at least one SRF."); return; }
+      if (!quotationSrfsSameCustomer(selected)) { alert("Select SRFs belonging to the same customer. Check customer IDs and names."); return; }
+      startQuotationForm(selected);
+    }
+    function startQuotationForm(sourceSrfs) {
+      const sourceSrf = sourceSrfs && sourceSrfs[0];
       activeQuotationCategory = activeQuotationCategory || "calibration";
       isEditingQuotation = false;
       selectedQuotationCustomer = null;
       currentQuotationDraft = null;
       quotationItems = [emptyQuotationItem()];
 
-      if (customers.length) {
+      function ready() {
+        if (sourceSrf) {
+          selectedQuotationCustomer = findQuotationCustomer(sourceSrf);
+          currentQuotationDraft = { srfNo: sourceSrfs.map(function(srf) { return srf.srfNo; }).join(", "), srfCreatedAt: sourceSrf.createdAt, notes: sourceSrfs.map(function(srf) { return srf.specificInstructions || ""; }).filter(function(note, index, all) { return note && all.indexOf(note) === index; }).join("\n"), customerAlternateSpocName: sourceSrf.customerAlternateSpocName, customerAlternateSpocEmail: sourceSrf.customerAlternateSpocEmail, customerAlternateSpocPhone: sourceSrf.customerAlternateSpocPhone };
+          quotationItems = sourceSrfs.flatMap(function(srf) { return (srf.devices || []).map(function(device) { const scope = device.scope || srf.type; return Object.assign(emptyQuotationItem(), { description: device.nomenclature || "", scope: scope === "Non-NABL" ? "Non-NABL/ISO" : (scope || ""), rangeModel: [device.range, device.model].filter(Boolean).join(" / "), quantity: device.quantity || 1, remarks: device.remarks || "" }); }); });
+          if (!quotationItems.length) quotationItems = [emptyQuotationItem()];
+        }
         renderQuotationForm();
-        return;
       }
+      if (customers.length) { ready(); return; }
 
       showLoading("Loading customers", "Please wait while customer records are loaded.");
 
@@ -2593,7 +2693,7 @@ const CURRENT_USER = window.portalContext.user;
           }
 
           customers = response.customers || [];
-          renderQuotationForm();
+          ready();
         })
         .withFailureHandler(function() {
           showError("Customers unavailable", "Unable to contact the server.", "loadQuotations()");
@@ -2925,7 +3025,7 @@ const CURRENT_USER = window.portalContext.user;
           </button>
         </div>
 
-        ${renderWorkflowBanner("quotation", "Quotation entry", "Capture customer and pricing details here. SRF technical fields are completed later from the generated draft.")}
+        ${currentQuotationDraft && currentQuotationDraft.srfNo ? renderWorkflowBanner("quotation", "Quotation against SRF " + currentQuotationDraft.srfNo, "Customer and instrument details were copied from the SRF. Review the details and enter prices before saving.") : renderWorkflowBanner("quotation", "Quotation entry", "Capture customer and pricing details here. SRF technical fields are completed later from the generated draft.")}
 
         <form id="quotationForm" onsubmit="event.preventDefault(); previewQuotation();">
           <nav class="entryGuide" aria-label="Form sections"><p>Fields marked <span class="requiredMark">*</span> are required. Review your details before saving.</p><button type="button" onclick="focusEntrySection('quotationForm', '.quotationSectionCustomer')">Customer</button><button type="button" onclick="focusEntrySection('quotationForm', '.quotationSectionItems')">Items</button><button type="button" onclick="focusEntrySection('quotationForm', '.quotationSectionCharges')">Terms</button><button type="button" onclick="focusEntrySection('quotationForm', '.quotationSummaryFields')">Summary</button></nav>
@@ -2945,7 +3045,7 @@ const CURRENT_USER = window.portalContext.user;
             <section class="deviceEditor fullSpan quotationSection quotationSectionCustomer">
               <h3>Customer Information</h3>
               <div class="quotationCustomerGrid">
-                <label class="field" for="quotationCustomerSearch"><span class="customerLookupLabel"><span>Customer Name <span class="requiredMark">*</span></span><button class="inlineTextButton" type="button" onclick="openCustomerOnboardingFromQuotation()">Onboard Customer</button></span><input id="quotationCustomerSearch" type="text" list="quotationCustomerOptions" placeholder="Search customer name or ID" autocomplete="off" oninput="handleQuotationCustomerInput()" value="${escapeHtml(getQuotationCustomerSearchValue())}" required></label>
+                <label class="field" for="quotationCustomerSearch"><span class="customerLookupLabel"><span>Customer Name <span class="requiredMark">*</span></span><button class="inlineTextButton" type="button" onclick="openCustomerOnboardingFromQuotation()">Onboard Customer</button></span><input id="quotationCustomerSearch" type="text" list="quotationCustomerOptions" placeholder="Search customer name or ID" autocomplete="off" oninput="handleQuotationCustomerInput()" value="${escapeHtml(getQuotationCustomerSearchValue())}" ${currentQuotationDraft && currentQuotationDraft.srfNo && !isEditingQuotation ? "readonly" : ""} required></label>
                 <label class="field" for="quotationCustomerId"><span>Customer ID</span><input id="quotationCustomerId" type="text" readonly></label>
                 <label class="field" for="quotationCustomerAddress"><span>Customer Address</span><textarea id="quotationCustomerAddress" readonly></textarea></label>
                 <label class="field" for="quotationCustomerSpocName"><span>SPOC Name</span><input id="quotationCustomerSpocName" type="text" readonly></label>
@@ -4569,6 +4669,7 @@ const CURRENT_USER = window.portalContext.user;
       }
 
       setContent(`
+        ${moduleMetricsMarkup("srf")}
         <div class="panelHeader">
           <div>
             <h2>Service Request Forms</h2>
@@ -8617,4 +8718,3 @@ const CURRENT_USER = window.portalContext.user;
     initializeDashboardChrome();
     showDashboard();
     document.getElementById("content").setAttribute("aria-busy", "false");
-    window.setTimeout(loadDashboardMetrics, 250);
