@@ -31,5 +31,5 @@ export async function startPortal(context:any){
       await loadScript(src);
     }
   }
-  await loadScript('/assets/'+page+'.js?v=invoice-pricing-20261215');
+  await loadScript('/assets/'+page+'.js?v=module-metrics-20261217');
 }

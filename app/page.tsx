@@ -21,7 +21,7 @@ export default function Portal(){
   if(error)return <div role="alert">{error} <button onClick={()=>location.reload()}>Retry</button></div>;
   if(!context)return <p>Loading the portal…</p>;
   return <><link rel="stylesheet" href="/assets/base.css"/>
-    <link rel="stylesheet" href={context.signedIn?'/assets/dashboard.css':'/assets/login.css'}/>
+    <link rel="stylesheet" href={context.signedIn?'/assets/dashboard.css?v=module-metrics-20261217':'/assets/login.css'}/>
     <div style={{display:'contents'}} inert={!ready}>
       {context.signedIn?<Dashboard context={context}/>:<Login context={context}/>}
     </div></>;
