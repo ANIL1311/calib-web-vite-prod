@@ -5009,7 +5009,7 @@ function updateSrfNumber(payload,token) {
     const sheet=getSrfSheet_(), rows=sheet.getDataRange().getValues(), headers=rows[0].map(normalizeHeader_), index=headers.indexOf('srf_no');
     const id=Number(payload?.id), row=rows[id-1], oldNo=String(payload?.oldNo || '').trim(), newNo=String(payload?.newNo || '').trim().toUpperCase();
     if(!row || id<2 || digestHex_(JSON.stringify(row))!==payload?.revision || String(row[index]).trim()!==oldNo) throw new Error('This SRF changed. Refresh the list and try again.');
-    if(!/^[LO]\/\d+N?$/.test(newNo)) throw new Error('Enter a valid SRF number, such as L/2269 or O/2256N.');
+    if(newNo.length>40 || !/^[LO]\/\d+[A-Z]*$/.test(newNo)) throw new Error('Enter a valid SRF number, such as L/2269 or O/2256N.');
     if(rows.slice(1).some(r=>String(r[index] || '').trim().toUpperCase()===newNo)) throw new Error('This new SRF number already exists and the action cannot be completed.');
     const source=mapSrfRow_(headers,row);
     const same=rows.slice(1).filter(r=>String(r[index] || '').trim().toUpperCase()===oldNo.toUpperCase()).map(r=>mapSrfRow_(headers,r));
