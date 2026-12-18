@@ -3043,8 +3043,9 @@ function getSRFs(sessionToken) {
       .reverse();
 
     const invoices = invoiceRecords_();
+    const candidates = indexInvoicesBySrf_(invoices);
     records.forEach(function(record) {
-      const billing = invoiceSrfBilling_(record, invoices);
+      const billing = invoiceSrfBilling_(record, candidates(record));
       record.invoiceStatus = billing.needsReview ? 'Needs review' :
         billing.totalQuantity > 0 && billing.remainingQuantity === 0 ? 'Invoiced' :
         billing.remainingQuantity < billing.totalQuantity ? 'Partially invoiced' : 'Not invoiced';
@@ -4549,6 +4550,19 @@ function invoiceDeviceRows_(srf) {
     return Object.assign({}, device, {deviceKey: srf.srfNo + ':' + identity + ':' + occurrences[identity], srfNo: srf.srfNo, quantity: Number(device.quantity || 1)});
   });
 }
+// Index candidates once when calculating balances for many SRFs.
+function indexInvoicesBySrf_(records) {
+  const byNumber=new Map(), byQuotation=new Map();
+  const add=(map,key,record)=>{if(!key)return;const group=map.get(key)||[];group.push(record);map.set(key,group);};
+  records.forEach(record=>{
+    if(record.archivedAt)return;
+    const snapshots=record.sources && record.sources.srfs;
+    const numbers=snapshots && snapshots.length ? snapshots.map(s=>s.srfNo) : (record.srfNos || []);
+    [...new Set(numbers)].forEach(number=>add(byNumber,number,record));
+    if(record.legacy && !numbers.length) add(byQuotation,record.quotationNo,record);
+  });
+  return srf=>(byNumber.get(srf.srfNo)||[]).concat(byQuotation.get(srf.quotationNo)||[]);
+}
 function invoiceSrfBilling_(srf, records) {
   const devices = invoiceDeviceRows_(srf).map(function(device) { return Object.assign({}, device, {billedQuantity: 0}); });
   let needsReview = false;
@@ -4682,14 +4696,19 @@ function invoiceStateCodes_() {
     return map;
   },{});
 }
+function getInvoiceList(token) {
+  try { invoiceAuth_(token); return {success:true,records:invoiceRecords_().reverse()}; }
+  catch(e) { return {success:false,message:e.message}; }
+}
 function getInvoiceWorkspace(token) {
   try {
     invoiceAuth_(token);
     const records = invoiceRecords_();
     const data = getQuotationSheet_().getDataRange().getValues();
     const h = data.shift().map(normalizeHeader_);
+    const candidates = indexInvoicesBySrf_(records);
     const srfs = invoiceSrfRecords_().map(function(srf) {
-      const billing = invoiceSrfBilling_(srf, records);
+      const billing = invoiceSrfBilling_(srf, candidates(srf));
       return Object.assign({}, srf, {billing: billing, invoiceReady: (!srf.status || srf.status === 'Submitted') && !billing.needsReview && billing.remainingQuantity > 0});
     });
     const customerResult = getCustomers(token);
@@ -4947,7 +4966,93 @@ function saveReferenceData(kind,payload,token) {
   } catch(e) {return {success:false,message:e.message};}
 }
 
+// Renumbering runs within the same serialized transaction as invoices and quotations.
+function srfNumberInvoiceRecords_() {
+  const rows=invoiceSheet_().getDataRange().getValues(), headers=rows.shift().map(normalizeHeader_);
+  return rows.map(row=>{
+    const json=Array.from({length:10},(_,i)=>String(valueAt_(row,headers.indexOf('record_json_'+(i+1))) || '')).join('');
+    if(json) return JSON.parse(json);
+    return {legacy:true,invoiceNo:valueAt_(row,headers.indexOf('invoice_no')),customerName:valueAt_(row,headers.indexOf('customer_name')),quotationNo:valueAt_(row,headers.indexOf('quotation_no')),srfNos:String(valueAt_(row,headers.indexOf('srf_nos')) || '').split(',').map(n=>n.trim()).filter(Boolean)};
+  }).filter(invoice=>invoice.invoiceNo);
+}
+function srfNumberInvoiceMatches_(invoice,record) {
+  if(invoice.legacy && invoice.srfNos?.includes(record.srfNo)) return invoiceSameCustomer_([invoice,record]);
+  return invoiceSrfUsed_(Object.assign({},invoice,{archivedAt:''}),record);
+}
+function srfNumberRecords_() {
+  const sheet=getSrfSheet_(), rows=sheet.getDataRange().getValues(), headers=rows[0].map(normalizeHeader_);
+  const invoices=srfNumberInvoiceRecords_();
+  const qrows=getQuotationSheet_().getDataRange().getValues(), qh=qrows.shift().map(normalizeHeader_);
+  const quotes=qrows.map(row=>mapQuotationRow_(qh,row));
+  return rows.slice(1).map((row,i)=> {
+    const record=mapSrfRow_(headers,row);
+    const invoiceNos=invoices.filter(invoice=>srfNumberInvoiceMatches_(invoice,record)).map(invoice=>invoice.invoiceNo);
+    const quotationNos=quotes.filter(quote=>String(quote.srfNo || '').split(',').map(n=>n.trim()).includes(record.srfNo) && invoiceSameCustomer_([quote,record])).map(quote=>quote.quotationNo);
+    if(record.quotationNo && !quotationNos.includes(record.quotationNo)) quotationNos.unshift(record.quotationNo);
+    return {id:i+2,revision:digestHex_(JSON.stringify(row)),srfNo:record.srfNo,customerName:record.customerName,customerId:record.customerId,quotationNo:quotationNos.join(', '),invoiceNos};
+  }).filter(record=>record.srfNo);
+}
+function getSrfNumberRecords(token) {
+  try { referenceAdmin_(token); return {success:true,records:srfNumberRecords_()}; }
+  catch(e) { return {success:false,message:e.message}; }
+}
+function replaceSrfReferences_(value,oldNo,newNo) {
+  if(Array.isArray(value)) return value.map(item=>replaceSrfReferences_(item,oldNo,newNo));
+  if(value && typeof value==='object') return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,replaceSrfReferences_(item,oldNo,newNo)]));
+  if(typeof value!=='string') return value;
+  const escaped=oldNo.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return value.replace(new RegExp('(^|[^A-Za-z0-9])'+escaped+'(?![A-Za-z0-9])','g'),(match,prefix)=>prefix+newNo);
+}
+function updateSrfNumber(payload,token) {
+  try {
+    referenceAdmin_(token);
+    const sheet=getSrfSheet_(), rows=sheet.getDataRange().getValues(), headers=rows[0].map(normalizeHeader_), index=headers.indexOf('srf_no');
+    const id=Number(payload?.id), row=rows[id-1], oldNo=String(payload?.oldNo || '').trim(), newNo=String(payload?.newNo || '').trim().toUpperCase();
+    if(!row || id<2 || digestHex_(JSON.stringify(row))!==payload?.revision || String(row[index]).trim()!==oldNo) throw new Error('This SRF changed. Refresh the list and try again.');
+    if(!/^[LO]\/\d+N?$/.test(newNo)) throw new Error('Enter a valid SRF number, such as L/2269 or O/2256N.');
+    if(rows.slice(1).some(r=>String(r[index] || '').trim().toUpperCase()===newNo)) throw new Error('This new SRF number already exists and the action cannot be completed.');
+    const source=mapSrfRow_(headers,row);
+    const same=rows.slice(1).filter(r=>String(r[index] || '').trim().toUpperCase()===oldNo.toUpperCase()).map(r=>mapSrfRow_(headers,r));
+    if(same.filter(r=>invoiceSameCustomer_([r,source])).length!==1) throw new Error('This customer has multiple records with the same SRF number. Resolve the duplicates before updating.');
+    const quotes=getQuotationSheet_(), qrows=quotes.getDataRange().getValues(), qh=qrows[0].map(normalizeHeader_), qi=qh.indexOf('srf_no');
+    qrows.slice(1).forEach((qrow,i)=> {
+      const quote=mapQuotationRow_(qh,qrow), numbers=String(qrow[qi] || '').split(',').map(n=>n.trim());
+      if(qi>=0 && numbers.includes(oldNo) && invoiceSameCustomer_([quote,source])) {
+        const updated=qrow.slice(); updated[qi]=numbers.map(n=>n===oldNo?newNo:n).join(', '); quotes.getRange(i+2,1,1,updated.length).setValues([updated]);
+      }
+    });
+    const invoices=invoiceSheet_(), irows=invoices.getDataRange().getValues(), ih=irows[0].map(normalizeHeader_);
+    const jsonCols=Array.from({length:10},(_,i)=>ih.indexOf('record_json_'+(i+1)));
+    irows.slice(1).forEach((irow,i)=> {
+      const json=jsonCols.map(col=>String(valueAt_(irow,col) || '')).join('');
+      if(!json) {
+        const nos=ih.indexOf('srf_nos'), customer=ih.indexOf('customer_name');
+        if(nos>=0 && String(irow[nos] || '').split(',').map(n=>n.trim()).includes(oldNo) && invoiceSameCustomer_([{customerName:valueAt_(irow,customer)},source])) {
+          const copy=irow.slice();copy[nos]=replaceSrfReferences_(copy[nos],oldNo,newNo);invoices.getRange(i+2,1,1,copy.length).setValues([copy]);
+        }
+        return;
+      }
+      const invoice=JSON.parse(json);
+      if(!srfNumberInvoiceMatches_(invoice,source)) return;
+      const updated=replaceSrfReferences_(invoice,oldNo,newNo);
+      updated.revision=Number(updated.revision || 1)+1;
+      const serialized=JSON.stringify(updated);
+      if(serialized.length>400000) throw new Error('An invoice is too large to update safely. No changes were saved.');
+      const copy=irow.slice(), nos=ih.indexOf('srf_nos');
+      if(nos>=0) copy[nos]=replaceSrfReferences_(copy[nos],oldNo,newNo);
+      jsonCols.forEach((col,n)=>{if(col>=0)copy[col]=serialized.slice(n*40000,(n+1)*40000);});
+      invoices.getRange(i+2,1,1,copy.length).setValues([copy]);
+    });
+    const changed=row.slice(); changed[index]=newNo; sheet.getRange(id,1,1,changed.length).setValues([changed]);
+    const audit=getOrCreateSheet_('SRF Number Audit',['Changed At','Changed By','Old SRF No','New SRF No','Customer ID','Customer Name']);
+    audit.appendRow([new Date().toISOString(),getSession_(token).email,oldNo,newNo,source.customerId,source.customerName]);
+    return {success:true,records:srfNumberRecords_()};
+  } catch(e) {return {success:false,message:e.message};}
+}
+
 export const operations = {
+  getSrfNumberRecords,
+  updateSrfNumber,
   getReferenceData,
   saveReferenceData,
   requestPasswordReset,
@@ -4982,6 +5087,7 @@ export const operations = {
   createSRF,
   getLetterheadHistory,
   saveLetterheadReports,
+  getInvoiceList,
   getInvoiceWorkspace,
   getInvoiceSources,
   createInvoice,

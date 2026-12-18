@@ -5,6 +5,13 @@ const publicMethods=new Set(['login','requestPasswordReset','setPasswordFromRese
 const payroll=new Set(['getSalaryEmployees','savePayslipHistory','generateSalaryAuditWorkbook']);
 const users=['Users','Employees'];
 const accountMethods=new Set(['login','requestPasswordReset','setPasswordFromReset','logout','resumeSession','touchSession','getEmployees','addEmployee','updateEmployee','setEmployeeActiveStatus']);
+const moduleTables={
+  getSRFs:['SRF','Instrument Catalog','Invoices','Invoice'],
+  getQuotations:['Quotations','Instrument Catalog'],
+  getDashboardMetrics:['Quotations','Invoices','Invoice'],
+  getInvoiceList:['Invoices','Invoice'],
+  getInvoiceWorkspace:['SRF','Quotations','Customers','Instrument Catalog','Invoices','Invoice','State code','State codes','StateCode'],
+};
 const cookie='calib_session';
 function json(data,status=200,headers={}){
   return Response.json(data,{status,headers:{'Cache-Control':'no-store',...headers}});
@@ -28,7 +35,7 @@ export async function handle(request){
       args[position]=token;
       if(!token)return json({success:false,message:'Please sign in again.'});
     }
-    const result=await transaction(token,()=>fn(...args),{salary:payroll.has(method),mainTables:payroll.has(method)?users:accountMethods.has(method)?[...users,'UserPasswordReset']:undefined});
+    const result=await transaction(token,()=>fn(...args),{salary:payroll.has(method),mainTables:payroll.has(method)?users:accountMethods.has(method)?[...users,'UserPasswordReset']:moduleTables[method]?[...users,...moduleTables[method]]:undefined});
     const headers={};
     const suffix='; Path=/; HttpOnly; SameSite=Strict'+(new URL(request.url).protocol==='https:'?'; Secure':'');
     if(method==='login' && result.success)headers['Set-Cookie']=cookie+'='+result.sessionToken+suffix;

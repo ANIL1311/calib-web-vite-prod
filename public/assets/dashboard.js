@@ -993,7 +993,7 @@ const CURRENT_USER = window.portalContext.user;
       portalRpc.withSuccessHandler(function(r) {
         if (!r || !r.success) return showError('Invoices unavailable', r && r.message || 'Unable to load invoices.', 'loadInvoices()');
         invoiceWorkspace = r; renderInvoiceList();
-      }).withFailureHandler(function(e) { showError('Invoices unavailable', e.message || 'Unable to contact server.', 'loadInvoices()'); }).getInvoiceWorkspace(getSessionToken());
+      }).withFailureHandler(function(e) { showError('Invoices unavailable', e.message || 'Unable to contact server.', 'loadInvoices()'); }).getInvoiceList(getSessionToken());
     }
     let invoiceFilter={};
     function applyInvoiceFilters() { ['customer','item','type','search'].forEach(k=>invoiceFilter[k]=formValue('invoiceFilter_'+k));renderInvoiceList(); }
@@ -1036,11 +1036,10 @@ const CURRENT_USER = window.portalContext.user;
     }
     function startInvoice(mode) {
       invoiceDraft = {mode: mode, fields: {invoiceDate:invoiceToday(),transportationMode:'By-hand',vehicleNumber:'By-hand',msme:'UDYAM-KR-02-0009152',lutArn:'AD2904260061953',lutDate:'2026-04-03',copyType:invoiceCopyOptions[0],taxType:'CGST + SGST'}, items: [], gstPercent: 18, requestId: 'invoice-' + Date.now() + '-' + Math.random().toString(36).slice(2)};
-      if (mode === 'manual') { renderInvoiceForm(); return; }
-      showLoading('Loading SRF balances', 'Checking devices available for invoicing.');
+      showLoading(mode === 'manual' ? 'Preparing invoice' : 'Loading SRF balances', mode === 'manual' ? 'Loading customer and invoice details.' : 'Checking devices available for invoicing.');
       portalRpc.withSuccessHandler(function(response) {
         if (!response || !response.success) return showError('SRFs unavailable', response && response.message || 'Unable to load SRFs.', 'loadInvoices()');
-        invoiceWorkspace=response;renderInvoiceQuotationSelection();
+        invoiceWorkspace=response;if(mode==='manual') renderInvoiceForm(); else renderInvoiceQuotationSelection();
       }).withFailureHandler(error=>showError('SRFs unavailable',error.message,'loadInvoices()')).getInvoiceWorkspace(getSessionToken());
     }
     function invoiceCustomerKey(q) { return q.customerId ? 'id:'+q.customerId : 'name:'+invoiceText(q.customerName); }
@@ -1643,6 +1642,16 @@ const CURRENT_USER = window.portalContext.user;
     function editInvoice(index) {
       const r=invoiceWorkspace.records[index];
       if (!r || r.legacy || r.archivedAt) return;
+      if (!invoiceWorkspace.customers) {
+        const number=r.invoiceNo; showLoading('Loading invoice', 'Loading customer and invoice details.');
+        portalRpc.withSuccessHandler(function(response) {
+          if(!response?.success) return showError('Invoice unavailable',response?.message || 'Unable to load invoice.','loadInvoices()');
+          invoiceWorkspace=response; const refreshed=response.records.findIndex(item=>item.invoiceNo===number);
+          if(refreshed<0) return showError('Invoice unavailable','The invoice no longer exists.','loadInvoices()');
+          editInvoice(refreshed);
+        }).withFailureHandler(function(){showError('Invoice unavailable','Unable to contact the server.','loadInvoices()');}).getInvoiceWorkspace(getSessionToken());
+        return;
+      }
       invoiceDraft=JSON.parse(JSON.stringify(r));
       invoiceDraft.items.forEach(i=>{i.included=true;});
       invoiceDraft.fields=Object.assign({invoiceDate:String(r.invoiceDate).slice(0,10),copyType:invoiceCopyOptions[0],taxType:'CGST + SGST'},r.fields || {});
@@ -8680,12 +8689,49 @@ const CURRENT_USER = window.portalContext.user;
       const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)); referencePage=Math.min(referencePage,pages);
       const entries=filtered.slice((referencePage-1)*PAGE_SIZE,referencePage*PAGE_SIZE);
       setContent(`<div class="moduleHeader"><div><h2>Reference data</h2><p>Manage the instruments used in quotations and the state codes used in invoices.</p></div></div>
-        <div class="formActions"><button type="button" class="${instrument?'primaryButton':'secondaryButton'}" onclick="loadReferenceData('instrument')">Instrument catalog</button><button type="button" class="${!instrument?'primaryButton':'secondaryButton'}" onclick="loadReferenceData('state')">State codes</button></div>
+        <div class="formActions"><button type="button" class="${instrument?'primaryButton':'secondaryButton'}" onclick="loadReferenceData('instrument')">Instrument catalog</button><button type="button" class="${!instrument?'primaryButton':'secondaryButton'}" onclick="loadReferenceData('state')">State codes</button><button type="button" class="secondaryButton" onclick="loadSrfNumbers()">Update SRF number</button></div>
         <p>Removed entries are hidden from new documents and can be restored. Existing documents are preserved.</p>
         <div class="formActions"><label class="field">Search<input id="referenceSearch" type="search" value="${escapeHtml(referenceFilter)}" onkeydown="if(event.key==='Enter') filterReferenceData()"></label><button class="secondaryButton" type="button" onclick="filterReferenceData()">Search</button><button class="primaryButton" type="button" onclick="editReferenceData(0)">Add ${instrument?'instrument':'state code'}</button></div>
         <div class="tableWrap"><table><thead><tr>${instrument?'<th>Instrument</th><th>Type</th><th>Scope</th><th>Range / model</th>':'<th>Code</th><th>State / union territory</th>'}<th>Status</th><th>Actions</th></tr></thead><tbody>
         ${entries.map(r=>`<tr>${instrument?`<td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.quotationType||'—')}</td><td>${escapeHtml(r.scope||'—')}</td><td>${escapeHtml(r.rangeModel||'—')}</td>`:`<td>${escapeHtml(r.code)}</td><td>${escapeHtml(r.name)}</td>`}<td>${r.active?'Active':'Removed'}</td><td><button class="secondaryButton compactButton" type="button" onclick="editReferenceData(${r.id})">Edit</button> <button class="secondaryButton compactButton" type="button" onclick="toggleReferenceData(${r.id})">${r.active?'Remove':'Restore'}</button></td></tr>`).join('') || `<tr><td colspan="${instrument?6:4}">No matching records.</td></tr>`}</tbody></table></div>
         <div class="formActions"><span>${filtered.length} record(s) · Page ${referencePage} of ${pages}</span><button class="secondaryButton compactButton" type="button" ${referencePage===1?'disabled':''} onclick="changeReferencePage(-1)">Previous</button><button class="secondaryButton compactButton" type="button" ${referencePage===pages?'disabled':''} onclick="changeReferencePage(1)">Next</button></div>`);
+    }
+    let srfNumberRecords = [], srfNumberFilter = '', srfNumberPage = 1;
+    function loadSrfNumbers() {
+      if (!CURRENT_IS_ADMIN) return;
+      showLoading('Loading SRF numbers', 'Please wait while records are refreshed.');
+      portalRpc.withSuccessHandler(function(result) {
+        if(!result?.success) return showError('SRF numbers unavailable',result?.message || 'Unable to load records.','loadReferenceData()');
+        srfNumberRecords=result.records || []; srfNumberFilter=''; srfNumberPage=1; renderSrfNumbers();
+      }).withFailureHandler(function(){showError('SRF numbers unavailable','Unable to contact the server.','loadReferenceData()');}).getSrfNumberRecords(getSessionToken());
+    }
+    function renderSrfNumbers() {
+      const filtered=srfNumberRecords.filter(r=>[r.srfNo,r.customerName,r.customerId].some(v=>String(v||'').toLowerCase().includes(srfNumberFilter)));
+      const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)); srfNumberPage=Math.min(srfNumberPage,pages);
+      const entries=filtered.slice((srfNumberPage-1)*PAGE_SIZE,srfNumberPage*PAGE_SIZE);
+      setContent(`<div class="moduleHeader"><div><h2>Reference data</h2><p>Update SRF numbers and their linked records.</p></div></div>
+        <div class="formActions"><button class="secondaryButton" type="button" onclick="loadReferenceData('instrument')">Instrument catalog</button><button class="secondaryButton" type="button" onclick="loadReferenceData('state')">State codes</button><button class="primaryButton" type="button" onclick="loadSrfNumbers()">Update SRF number</button></div>
+        <div class="formActions"><label class="field">Search by customer or SRF number<input id="srfNumberSearch" type="search" value="${escapeHtml(srfNumberFilter)}" onkeydown="if(event.key==='Enter') filterSrfNumbers()"></label><button class="secondaryButton" type="button" onclick="filterSrfNumbers()">Search</button></div>
+        <div class="tableWrap"><table><thead><tr><th>Current SRF number</th><th>Customer name</th><th>Customer ID</th><th>Quotation number</th><th>Invoice number</th><th>Action</th></tr></thead><tbody>
+        ${entries.map(r=>`<tr><td>${escapeHtml(r.srfNo)}</td><td>${escapeHtml(r.customerName || '—')}</td><td>${escapeHtml(r.customerId || '—')}</td><td>${escapeHtml(r.quotationNo || '—')}</td><td>${escapeHtml((r.invoiceNos || []).join(', ') || '—')}</td><td><button type="button" class="secondaryButton compactButton" onclick="editSrfNumber(${r.id})">Update</button></td></tr>`).join('') || '<tr><td colspan="6">No matching SRFs.</td></tr>'}</tbody></table></div>
+        <div class="formActions"><span>${filtered.length} record(s) · Page ${srfNumberPage} of ${pages}</span><button class="secondaryButton compactButton" type="button" ${srfNumberPage===1?'disabled':''} onclick="changeSrfNumberPage(-1)">Previous</button><button class="secondaryButton compactButton" type="button" ${srfNumberPage===pages?'disabled':''} onclick="changeSrfNumberPage(1)">Next</button></div>`);
+    }
+    function filterSrfNumbers(){srfNumberFilter=document.getElementById('srfNumberSearch').value.trim().toLowerCase();srfNumberPage=1;renderSrfNumbers();}
+    function changeSrfNumberPage(delta){srfNumberPage+=delta;renderSrfNumbers();}
+    function editSrfNumber(id){
+      const record=srfNumberRecords.find(r=>r.id===id);if(!record)return;
+      document.getElementById('srfNumberDialog')?.remove();
+      const dialog=document.createElement('dialog');dialog.id='srfNumberDialog';dialog.className='confirmationDialog';dialog.setAttribute('aria-labelledby','srfNumberTitle');
+      dialog.innerHTML=`<h2 id="srfNumberTitle">Update SRF number</h2><p>Current SRF: <strong>${escapeHtml(record.srfNo)}</strong><br>Customer: ${escapeHtml(record.customerName || '—')} (${escapeHtml(record.customerId || '—')})</p><form id="srfNumberForm"><label class="field">New SRF number *<input id="srfNumberNew" required maxlength="40" value="${escapeHtml(record.srfNo)}" autocomplete="off"></label><p id="srfNumberError" role="alert"></p><div class="formActions"><button type="button" class="secondaryButton" id="srfNumberCancel">Cancel</button><button type="submit" class="primaryButton">Continue</button></div></form>`;
+      document.body.appendChild(dialog);dialog.addEventListener('close',()=>dialog.remove());dialog.querySelector('#srfNumberCancel').onclick=()=>dialog.close();
+      dialog.querySelector('form').onsubmit=async function(event){event.preventDefault();const value=dialog.querySelector('#srfNumberNew').value.trim().toUpperCase();const error=dialog.querySelector('#srfNumberError');
+        if(!/^[LO]\/\d+N?$/.test(value)){error.textContent='Enter a valid SRF number, such as L/2269 or O/2256N.';return;}
+        if(srfNumberRecords.some(r=>String(r.srfNo).trim().toUpperCase()===value)){error.textContent='This new SRF number already exists and the action cannot be completed.';return;}
+        const approved=await confirmAction({title:'Update '+record.srfNo+' to '+value+'?',message:'The SRF number and its linked quotation and invoice records will be updated.',confirmLabel:'Update SRF number'});if(!approved)return;
+        const button=dialog.querySelector('button[type="submit"]');button.disabled=true;error.textContent='';
+        portalRpc.withSuccessHandler(function(result){if(!result?.success){button.disabled=false;error.textContent=result?.message || 'Unable to update SRF number.';return;}dialog.close();srfNumberRecords=result.records || [];renderSrfNumbers();alert('SRF number updated to '+value+'.');}).withFailureHandler(function(){button.disabled=false;error.textContent='Unable to contact the server.';}).updateSrfNumber({id:record.id,revision:record.revision,oldNo:record.srfNo,newNo:value},getSessionToken());
+      };
+      dialog.showModal();dialog.querySelector('#srfNumberNew').focus();
     }
     function changeReferencePage(delta) {referencePage+=delta;renderReferenceData();}
     function editReferenceData(id) {

@@ -119,8 +119,28 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   const linked={...invoice,requestId:'qa-linked',mode:'linked',srfNos:[selected.srfNo],reviewed:true,sourceVersion:selection.sourceVersion,
     items:[{...invoice.items[0],quantity:1,deviceKey:device.deviceKey,srfNo:selected.srfNo}]};
   await ok('createInvoice',[linked]);
+  const invoiceList=await ok('getInvoiceList');
+  assert.ok(invoiceList.records.some(r=>r.requestId==='qa-linked'));
+  assert.equal((await request('getInvoiceList',[],staffCookie)).body.success,false);
   const afterBilling=await ok('getInvoiceWorkspace');
   assert.equal(afterBilling.srfs.find(row=>row.srfNo===selected.srfNo).billing.remainingQuantity,1);
+  assert.equal((await request('getSrfNumberRecords',[],staffCookie)).body.success,false);
+  let numberRecord=(await ok('getSrfNumberRecords')).records.find(r=>r.srfNo===selected.srfNo);
+  assert.ok(numberRecord.invoiceNos.length===1);
+  assert.equal((await request('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:standalone.srfNo}],adminCookie)).body.success,false);
+  assert.equal((await request('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:'O/9876'}],staffCookie)).body.success,false);
+  const renumber=await ok('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:'O/9876'}]);
+  assert.ok(renumber.records.some(r=>r.srfNo==='O/9876' && r.invoiceNos.length===1));
+  assert.equal((await ok('getSRFByNo',['O/9876'])).record.srfNo,'O/9876');
+  const changedWorkspace=await ok('getInvoiceWorkspace');
+  const updatedSrf=changedWorkspace.srfs.find(r=>r.srfNo==='O/9876');
+  assert.equal(updatedSrf.billing.remainingQuantity,1);
+  const linkedInvoice=changedWorkspace.records.find(r=>r.requestId==='qa-linked');
+  assert.deepEqual(linkedInvoice.srfNos,['O/9876']);
+  assert.equal(linkedInvoice.items[0].srfNo,'O/9876');
+  assert.ok(linkedInvoice.items[0].deviceKey.startsWith('O/9876:'));
+  assert.ok((await ok('getQuotations')).records.find(r=>r.quotationNo===no).srfNo.includes('O/9876'));
+  assert.equal((await request('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:'O/9877'}],adminCookie)).body.success,false);
   const inv=(await ok('createInvoice',[invoice])).record;
   assert.equal(inv.grandTotal,236);
   assert.equal((await ok('createInvoice',[invoice])).record.invoiceNo,inv.invoiceNo);
