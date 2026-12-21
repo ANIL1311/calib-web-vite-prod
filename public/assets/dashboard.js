@@ -7569,6 +7569,7 @@ const CURRENT_USER = window.portalContext.user;
           ${renderLetterheadTile("NABL", "nabl", "NABL Letter Head", "Use the NABL-accredited letter head and accreditation identification.")}
           ${renderLetterheadTile("NON_NABL", "nonNabl", "Non-NABL Letter Head", "Use the Non-NABL letter head without the accreditation identification.")}
           ${renderLetterheadTile("PLAIN", "plainPdf", "Excel / CSV to PDF", "Bulk-convert calibration report files to PDF without adding a letter head.")}
+          ${renderLetterheadTile("CUSTOM", "custom", "Custom Letter Head", "Use your own PDF letterhead, signatures and watermark for one or more reports.")}
         </div>
 
         <div id="letterheadProgress" class="letterheadProgress" role="status" aria-live="polite"></div>
@@ -7577,7 +7578,7 @@ const CURRENT_USER = window.portalContext.user;
     }
 
     function renderLetterheadTile(type, cssClass, title, description) {
-      const badge = type === "NABL" ? "NABL accredited" : type === "NON_NABL" ? "Non-NABL" : "No letter head";
+      const badge = type === "NABL" ? "NABL accredited" : type === "NON_NABL" ? "Non-NABL" : type === "CUSTOM" ? "Your letterhead" : "No letter head";
       return `
         <button class="letterheadCard letterheadCardChoice ${cssClass}" type="button"
           onclick="showLetterheadUploadForm('${type}')">
@@ -7594,6 +7595,7 @@ const CURRENT_USER = window.portalContext.user;
     }
 
     function showLetterheadUploadForm(type) {
+      if (type === "CUSTOM") { showCustomLetterheadForm(); return; }
       clearPendingLetterheadPdf();
       activeLetterheadType = type;
       const isNabl = type === "NABL";

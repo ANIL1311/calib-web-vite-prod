@@ -3616,3 +3616,12 @@
         .invoiceSrfStatus{font-size:11px;font-weight:700;padding:5px 9px;border-radius:20px;background:#e5f5ee;color:#176246}.isDisabled .invoiceSrfStatus{background:#e1e4e9;color:#596273}
         .invoiceSrfCounts{display:flex;gap:24px;margin:18px 0 12px}.invoiceSrfCounts strong{font-size:24px;display:block;color:#263451}.invoiceSrfCounts small{color:#677287}.invoiceSrfProgress{height:5px;border-radius:5px;background:#e7eaf1;overflow:hidden;margin-bottom:14px}.invoiceSrfProgress span{display:block;height:100%;background:#7656ae}
         .invoiceSrfFooter{position:sticky;bottom:0;background:#fff;border:1px solid #dce0ea;border-radius:14px;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;box-shadow:0 -4px 20px #25304b0a}
+
+.customLetterheadGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin:16px 0; }
+.customLetterheadGrid label { display:flex; flex-direction:column; gap:6px; font-weight:600; }
+.customLetterheadGrid input[type="checkbox"] { align-self:flex-start; }
+.customLetterheadGrid input[type="number"] { max-width:130px; padding:8px; }
+.customLetterheadForm details { margin:20px 0; }
+.customLetterheadForm summary { cursor:pointer; font-weight:600; }
+#customResults { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+.letterheadCard.custom { border-top:5px solid #6d28d9; }

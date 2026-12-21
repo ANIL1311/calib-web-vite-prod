@@ -18,6 +18,10 @@ The admin bootstrap is for a fresh installation. It creates a random password an
 
 The private MySQL instance accepts connections through an owner-protected Unix socket. Data, database connection settings and the local mail folder live outside the repository in `~/Library/Application Support/CalibPortal`. To use another MySQL instance, provision an empty database, set `DATABASE_URL` in the environment or `.env.local`, then run `npm run db:init`. The account needs schema permissions for initialization and read/write access for normal operation. For another local installation path, set `MYSQLD` to the server binary.
 
+## Custom letterhead conversion
+
+Custom Letter Head prints the active XLSX worksheet with LibreOffice before placing it on the uploaded PDF letterhead. Install LibreOffice on the server or set `LIBREOFFICE_BIN` to its `soffice` executable. The local Codex runtime is also detected when available. This option supports XLSX files up to 20 MB; Excel and LibreOffice can differ in fonts, formulas, and pagination, so review generated reports against the source workbook. Report pages are rendered as images in the final PDF. Files are processed in a temporary directory and removed after conversion. Other Letter Head options do not require LibreOffice.
+
 ## AWS deployment
 
 Deploy the `calib-portal` directory as the application root. Install all dependencies (including dev dependencies), run `npm run build`, and use `npm start` to run the built application. The server listens on `0.0.0.0` and honors the platform's `PORT`; set `PORT=5176` locally if you want to retain the previous production-server port. The build and start commands require the packages listed in `devDependencies`, including vinext and Vite.

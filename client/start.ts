@@ -27,9 +27,10 @@ export async function startPortal(context:any){
   Object.assign(window,{portalContext:context,portalRpc:runner()});
   document.body.className=page+'Page';
   if(context.signedIn){
-    for(const src of ['/assets/qr.js','/vendor/xlsx.full.min.js','/vendor/jspdf.umd.min.js','/vendor/jspdf.plugin.autotable.min.js','/vendor/html2canvas.min.js']){
+    for(const src of ['/assets/qr.js','/vendor/xlsx.full.min.js','/vendor/jspdf.umd.min.js','/vendor/jspdf.plugin.autotable.min.js','/vendor/html2canvas.min.js','/vendor/jszip.min.js']){
       await loadScript(src);
     }
   }
-  await loadScript('/assets/'+page+'.js?v=srf-update-20261218b');
+  await loadScript('/assets/'+page+'.js?v=custom-letterhead-20261221');
+  if(context.signedIn) await loadScript('/assets/custom-letterhead.js?v=20261221b');
 }
