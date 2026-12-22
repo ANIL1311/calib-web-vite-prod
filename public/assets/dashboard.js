@@ -1727,7 +1727,8 @@ const CURRENT_USER = window.portalContext.user;
       if(typeof doc.autoTable!=='function')throw Error('PDF table generator unavailable. Refresh the page and try again.');
       const pdfItems=consolidateInvoiceItems(record.items || []);
       const f=record.fields || {}, navy=[32,29,75], pink=[171,38,106], border=[105,110,122];
-      const val=v=>String(v == null || v==='' ? '--' : v).replace(/₹/g,'Rs ').replace(/[–—]/g,'-').replace(/·/g,' / ');
+      // Helvetica supports the micro sign, but Greek mu makes jsPDF encode the whole line incorrectly.
+      const val=v=>String(v == null || v==='' ? '--' : v).replace(/₹/g,'Rs ').replace(/[–—]/g,'-').replace(/·/g,' / ').replace(/μ/g,'µ');
       const money=n=>Number(n || 0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
       const date=v=>/^\d{4}-\d{2}-\d{2}/.test(v || '') ? v.slice(0,10).split('-').reverse().join('-') : val(v);
       let y=10;
