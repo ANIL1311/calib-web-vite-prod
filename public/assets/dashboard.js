@@ -1010,7 +1010,7 @@ const CURRENT_USER = window.portalContext.user;
       const records=sourceRecords.map((record,index)=>({record,index})).sort((a,b)=>documentNumberCompareDesc(a.record,b.record,'invoiceNo'));
       const active=records.filter(item=>!item.record.archivedAt).length;
       const archived=records.length-active;
-      setContent(`${moduleMetricsMarkup("invoice")}<div class="invoiceHero"><div><span class="invoiceEyebrow">BILLING WORKSPACE</span><h2>${invoiceListArchived?'Archived / deleted invoices':'Invoices'}</h2><p>${invoiceListArchived?'Permanent history. Archived invoices are read-only and cannot be deleted again.':'Create, review and track your tax invoices.'}</p></div><div class="invoiceHeroActions"><button class="invoiceGenerateButton" onclick="showInvoiceModeDialog()">${invoiceGenerateButton()}</button><button class="secondaryButton" onclick="loadInvoices()">Refresh</button></div></div><div class="formActions" style="margin-bottom:18px"><button class="${invoiceListArchived?'secondaryButton':'primaryButton'}" onclick="invoiceListArchived=false;renderInvoiceList()">Active invoices (${active})</button><button class="${invoiceListArchived?'primaryButton':'secondaryButton'}" onclick="invoiceListArchived=true;renderInvoiceList()">Archived / deleted (${archived})</button></div>
+      setContent(`${moduleMetricsMarkup("invoice")}<div class="invoiceHero"><div><span class="invoiceEyebrow">BILLING WORKSPACE</span><h2>${invoiceListArchived?'Archived / deleted invoices':'Invoices'}</h2><p>${invoiceListArchived?'Permanent history. Archived invoices are read-only and cannot be deleted again.':'Create, review and track your tax invoices.'}</p></div><div class="invoiceHeroActions"><button class="secondaryButton compactButton" onclick="openExportSummary('invoice')">Export summary</button><button class="primaryButton compactButton" onclick="showInvoiceModeDialog()">Generate invoice</button><button class="secondaryButton compactButton" onclick="loadInvoices()">Refresh</button></div></div><div class="formActions" style="margin-bottom:18px"><button class="${invoiceListArchived?'secondaryButton':'primaryButton'} compactButton" onclick="invoiceListArchived=false;renderInvoiceList()">Active invoices (${active})</button><button class="${invoiceListArchived?'primaryButton':'secondaryButton'} compactButton" onclick="invoiceListArchived=true;renderInvoiceList()">Archived / deleted (${archived})</button></div>
         ${invoiceFiltersMarkup()}<div class="tableWrap"><table><thead><tr><th>Invoice</th><th>Date</th><th>Customer</th><th>Quotation / SRFs</th><th>Total</th>${invoiceListArchived?'<th>Archived by / date</th>':''}<th>Actions</th></tr></thead><tbody>${records.filter(({record})=>Boolean(record.archivedAt)===invoiceListArchived && invoiceMatchesFilter(record)).map(({record:r,index:i})=>`<tr><td>${escapeHtml(r.invoiceNo)}</td><td>${escapeHtml(String(r.invoiceDate).slice(0,10))}</td><td>${escapeHtml(r.customerName)}</td><td>${escapeHtml([r.quotationNo].concat(r.srfNos || []).filter(Boolean).join(' / ') || 'Standalone')}</td><td>Rs ${formatCurrency(r.grandTotal)}</td>${invoiceListArchived?`<td>${escapeHtml(r.archivedBy || '')}<br>${escapeHtml(new Date(r.archivedAt).toLocaleString())}<div>${escapeHtml(r.archiveReason || '')}</div></td>`:''}<td><div class="listRowActions">${r.legacy?'':`${r.archivedAt?'':`<button class="quotationIconButton" type="button" title="Edit invoice" aria-label="Edit invoice" onclick="editInvoice(${i})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l11-11-4-4L4 16zM13.5 6.5l4 4"></path></svg></button>`}<button class="quotationIconButton" type="button" title="PDF Preview" aria-label="PDF Preview" onclick="previewInvoicePdf(${i})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2.5h8l4 4V21.5H6z"></path><path d="M14 2.5v4h4M8.5 16.5h7M8.5 12.5h7"></path></svg></button>`}${CURRENT_IS_ADMIN && !r.archivedAt?`<button class="quotationIconButton danger" type="button" title="Delete invoice" aria-label="Delete invoice" onclick="confirmArchiveInvoice(${i})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"></path></svg></button>`:''}</div></td></tr>`).join('') || '<tr><td colspan="7">No invoices in this view.</td></tr>'}</tbody></table></div>`);
     }
     function confirmArchiveInvoice(index) {
@@ -1938,7 +1938,7 @@ const CURRENT_USER = window.portalContext.user;
       setContent(`
         <div class="panelHeader">
           <div><h2>Customers</h2><p>Search by customer name or customer ID, or onboard a new customer.</p></div>
-          <button class="primaryButton compactButton" type="button" onclick="showCustomerOnboardingForm('list')">Onboard Customer</button>
+          <div class="panelActions"><button class="secondaryButton compactButton" type="button" onclick="openExportSummary('customer')">Export summary</button><button class="primaryButton compactButton" type="button" onclick="showCustomerOnboardingForm('list')">Onboard Customer</button></div>
         </div>
         <div class="filterPanel">
           <div class="filterGrid">
@@ -2221,6 +2221,7 @@ const CURRENT_USER = window.portalContext.user;
             <h2>Quotation</h2>
             <p>Select a quotation workspace to view or create the corresponding quotations.</p>
           </div>
+          <button class="secondaryButton compactButton" type="button" onclick="openExportSummary('quotation')">Export summary</button>
         </div>
         ${renderWorkflowBanner("quotation", "Quotation workspaces", "Calibration and sales quotations are managed separately while retaining the same calculations and approval workflow.")}
         <div class="quotationCategoryGrid">
@@ -2466,9 +2467,11 @@ const CURRENT_USER = window.portalContext.user;
       }
 
       setContent(`
+        <div class="quotationWorkspace">
         ${moduleMetricsMarkup("quotation")}
         <div class="panelHeader">
           <div>
+            <span class="quotationEyebrow">QUOTATION WORKSPACE</span>
             <h2>${escapeHtml(categoryTitle)}</h2>
             <p>Create quotations first, then generate SRFs from approved quotation data.</p>
           </div>
@@ -2483,6 +2486,7 @@ const CURRENT_USER = window.portalContext.user;
         </div>
         ${renderWorkflowBanner("quotation", "Quotation workflow", "Build the commercial estimate first. Generate SRF opens a pre-filled SRF draft for the remaining technical details.")}
         ${body}
+        </div>
       `);
     }
 
@@ -4686,6 +4690,7 @@ const CURRENT_USER = window.portalContext.user;
             <p>Review existing SRFs or add a new NABL or Non-NABL request.</p>
           </div>
           <div class="panelActions">
+            <button class="secondaryButton compactButton" type="button" onclick="openExportSummary('srf')">Export summary</button>
             <button class="primaryButton compactButton" type="button" onclick="showSrfTypeSelection()">
               Add SRF
             </button>
@@ -8767,3 +8772,153 @@ const CURRENT_USER = window.portalContext.user;
     initializeDashboardChrome();
     showDashboard();
     document.getElementById("content").setAttribute("aria-busy", "false");
+
+    let exportReport = null;
+    function openExportSummary(kind) {
+      showLoading('Preparing summary', 'Loading all records for this report.');
+      portalRpc.withSuccessHandler(function(result) {
+        if (!result || !result.success) return showError('Summary unavailable', result && result.message || 'Unable to load report.', 'openExportSummary("'+kind+'")');
+        exportReport = buildExportReport(kind, result);
+        renderExportReport();
+      }).withFailureHandler(function(e) { showError('Summary unavailable', e.message || 'Unable to load report.', 'openExportSummary("'+kind+'")'); }).getExportSummaryData(getSessionToken());
+    }
+    function buildExportReport(kind, data) {
+      const norm = v => String(v || '').trim().toLowerCase().replace(/\s+/g,' ');
+      const active = data.invoices.filter(i => !i.archivedAt);
+      const numbers = value => (Array.isArray(value) ? value : String(value || '').split(',')).map(norm).filter(Boolean);
+      const qkey = q => norm(q.quotationNo);
+      const sameCustomer = (a,b) => {
+        const ai=norm(a.customerId), bi=norm(b.customerId), an=norm(a.customerName), bn=norm(b.customerName);
+        if (ai && bi) return ai===bi;
+        return !!an && an===bn;
+      };
+      const customerCompatible = (a,b) => { const ai=norm(a.customerId), bi=norm(b.customerId), an=norm(a.customerName), bn=norm(b.customerName); return ai && bi ? ai===bi : an && bn ? an===bn : true; };
+      const srfNums = i => numbers(i.srfNos).concat((i.sources && i.sources.srfs || []).map(s => norm(s.srfNo))).filter(Boolean);
+      const invoiceQuotes = i => numbers(i.quotationNo).concat((i.sources && i.sources.quotations || []).map(q => qkey(q)), i.sources && i.sources.quotation ? [qkey(i.sources.quotation)] : []).filter(Boolean);
+      const linkedSrfs = q => data.srfs.filter(s => (qkey(q) && numbers(s.quotationNo).includes(qkey(q)) && customerCompatible(q,s)) || (!s.quotationNo && numbers(q.srfNo).includes(norm(s.srfNo)) && sameCustomer(q,s)));
+      const invoiceMatchesSrf = (i,s) => {
+        const snapshots=(i.sources && i.sources.srfs) || [];
+        if (snapshots.length) return snapshots.some(source => norm(source.srfNo)===norm(s.srfNo) && sameCustomer(source,s));
+        return srfNums(i).includes(norm(s.srfNo)) && sameCustomer(i,s);
+      };
+      const linkedInvoices = (q, srfs) => active.filter(i => (invoiceQuotes(i).includes(qkey(q)) && customerCompatible(q,i)) || srfs.some(s => invoiceMatchesSrf(i,s)));
+      const names = new Map(), ids = new Map();
+      data.customers.forEach((c, index) => { [ [names,norm(c.name)], [ids,norm(c.id)] ].forEach(([map,key]) => { if (key) map.set(key, (map.get(key) || []).concat(index)); }); });
+      const totals = data.customers.map(() => ({count:0,value:0}));
+      let unmatchedCount=0, unmatchedValue=0;
+      active.forEach(i => {
+        const id=norm(i.customerId || (i.customer && (i.customer.id || i.customer.customerId)) || (i.sources && i.sources.srfs && i.sources.srfs[0] && i.sources.srfs[0].customerId));
+        const name=norm(i.customerName || (i.customer && i.customer.name));
+        const candidates = id && ids.has(id) ? ids.get(id) : names.get(name);
+        const value=Number(i.grandTotal) || 0;
+        if (candidates && candidates.length===1) { totals[candidates[0]].count++; totals[candidates[0]].value+=value; }
+        else { unmatchedCount++; unmatchedValue+=value; }
+      });
+      let columns, rows, summary, dateColumn, valueColumn, topCustomers=[];
+      if (kind==='quotation') {
+        columns=['Quotation No','Date','Customer ID','Customer','Type','Status','Amount (INR)','SRF numbers','Invoice numbers','Has SRF','Has invoice','Recorded SRF reference'];
+        rows=data.quotations.map(q => { const ss=linkedSrfs(q), ii=linkedInvoices(q,ss); return [q.quotationNo,q.createdAt,q.customerId,q.customerName,q.type,q.status,Number(q.grandTotal)||0,ss.map(s=>s.srfNo).join(', '),ii.map(i=>i.invoiceNo).join(', '),ss.length?'Yes':'No',ii.length?'Yes':'No',q.srfNo || '']; });
+        summary=[['Total quotations',rows.length],['SRF and invoice',rows.filter(r=>r[9]==='Yes'&&r[10]==='Yes').length],['SRF only',rows.filter(r=>r[9]==='Yes'&&r[10]==='No').length],['Invoice only',rows.filter(r=>r[9]==='No'&&r[10]==='Yes').length],['Neither SRF nor invoice',rows.filter(r=>r[9]==='No'&&r[10]==='No').length],['With SRF (includes both)',rows.filter(r=>r[9]==='Yes').length],['With invoice (includes both)',rows.filter(r=>r[10]==='Yes').length],['Without SRF',rows.filter(r=>r[9]==='No').length],['Without invoice',rows.filter(r=>r[10]==='No').length]]; dateColumn=1; valueColumn=6;
+      } else if (kind==='srf') {
+        columns=['SRF No','Date','Quotation No','Customer ID','Customer','Type','Status','Invoice status','Devices','Invoice numbers'];
+        rows=data.srfs.map(s=>[s.srfNo,s.createdAt,s.quotationNo,s.customerId,s.customerName,s.type,s.status,s.invoiceStatus,Number(s.deviceCount)||0,active.filter(i=>invoiceMatchesSrf(i,s) || (i.legacy && !srfNums(i).length && s.quotationNo && invoiceQuotes(i).includes(norm(s.quotationNo)) && sameCustomer(i,s))).map(i=>i.invoiceNo).join(', ')]);
+        summary=[['Total SRFs',rows.length],...['Invoiced','Partially invoiced','Not invoiced','Needs review'].map(status=>[status,rows.filter(r=>r[7]===status).length]),['Total devices',rows.reduce((n,r)=>n+r[8],0)]];dateColumn=1;
+      } else if (kind==='invoice') {
+        columns=['Invoice No','Date','Customer ID','Customer','Quotation No','SRF numbers','Amount (INR)','Status','Archived at'];
+        rows=data.invoices.map(i=>[i.invoiceNo,i.invoiceDate,i.customerId,i.customerName,i.quotationNo,(i.srfNos||[]).join(', '),Number(i.grandTotal)||0,i.archivedAt?'Archived':'Active',i.archivedAt||'']);
+        summary=[['Total invoices',rows.length],['Active invoices',active.length],['Archived invoices',rows.length-active.length],['Active invoiced value (INR)',active.reduce((n,i)=>n+(Number(i.grandTotal)||0),0)]];dateColumn=1;valueColumn=6;
+      } else {
+        columns=['Customer ID','Customer','Address','SPOC','Email','Phone','GSTIN','Active invoice count','Active invoiced value (INR)'];
+        rows=data.customers.map((c,i)=>[c.id,c.name,c.address,c.spocName,c.spocEmail,c.spocPhone,c.gstin,totals[i].count,totals[i].value]);
+        const top=rows.filter(r=>r[7]).slice().sort((a,b)=>b[8]-a[8]);
+        const customerBusiness=new Map();top.forEach(r=>{const key=norm(r[1]);if(!key)return;const current=customerBusiness.get(key)||[r[1],0];current[1]+=r[8];customerBusiness.set(key,current);});
+        topCustomers=Array.from(customerBusiness.values()).sort((a,b)=>b[1]-a[1]).slice(0,5);
+        summary=[['Total customers',rows.length],['Customers with matched invoices',top.length],['Matched invoiced value (INR)',top.reduce((n,r)=>n+r[8],0)],['Unmatched or ambiguous invoices',unmatchedCount],['Unmatched or ambiguous value (INR)',unmatchedValue]];
+      }
+      const quarters={};
+      if (kind==='customer') active.forEach(i=>{const d=new Date(i.invoiceDate);if(!i.invoiceDate || isNaN(d))return; const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(d);const year=parts.find(x=>x.type==='year').value,month=+parts.find(x=>x.type==='month').value,key=year+' Q'+Math.ceil(month/3);if(!quarters[key])quarters[key]=[0,0];quarters[key][0]++;quarters[key][1]+=Number(i.grandTotal)||0;});
+      if (dateColumn!==undefined) rows.forEach(r=>{ if(kind==='invoice' && r[7]==='Archived')return; const d=new Date(r[dateColumn]); if(!r[dateColumn] || isNaN(d))return; const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'numeric'}).formatToParts(d); const year=parts.find(x=>x.type==='year').value, month=+parts.find(x=>x.type==='month').value; const key=year+' Q'+Math.ceil(month/3); if(!quarters[key]) quarters[key]=[0,0]; quarters[key][0]++; if(valueColumn!==undefined)quarters[key][1]+=Number(r[valueColumn])||0; });
+      const unresolvedSrfReferences = kind==='quotation' ? data.quotations.filter(q => numbers(q.srfNo).some(no => !data.srfs.some(s => norm(s.srfNo)===no && (numbers(s.quotationNo).includes(qkey(q)) || (!s.quotationNo && sameCustomer(q,s)))))).length : 0;
+      return {kind, columns, rows, summary, topCustomers, unresolvedSrfReferences, quarters:Object.entries(quarters).sort((a,b)=>a[0].localeCompare(b[0])).map(([q,v])=>[q,...v]), hasValue:valueColumn!==undefined || kind==='customer'};
+    }
+    function renderExportReport() {
+      const r=exportReport, title={quotation:'Quotations',srf:'SRFs',invoice:'Invoices',customer:'Customers'}[r.kind];
+      const back={quotation:'loadQuotations()',srf:'loadSRF()',invoice:'loadInvoices()',customer:'loadCustomersModule()'}[r.kind];
+      const max=Math.max(1,...r.quarters.map(q=>q[1]));
+      const palette = ['#eef2ff|#3730a3','#e8f8ef|#166534','#eaf4ff|#1d4ed8','#fff4e5|#9a3412','#fff0f1|#9f1239','#eef7ff|#075985','#f3eefe|#6b21a8','#fff7ed|#9a3412','#fff1f2|#9f1239'];
+      const cards = r.summary.map(([label,value],index) => { const [bg,ink]=palette[index%palette.length].split('|'); return `<div style="background:${bg};color:${ink};border:1px solid ${ink}30;border-radius:12px;padding:14px 16px;min-width:165px;flex:1"><small style="font-weight:700">${escapeHtml(label)}</small><div style="font-size:23px;font-weight:800;margin-top:5px">${escapeHtml(typeof value==='number'?((label.includes('(INR)') || (r.kind==='customer' && index>=6)) ? formatCurrency(value) : value.toLocaleString('en-IN')):value)}</div></div>`; }).join('');
+      setContent(`<div class="panelHeader"><div><h2>${title} summary</h2><p>All records · refreshed when opened · amounts include tax. Active invoices only in business totals.</p></div><div class="panelActions"><button class="secondaryButton compactButton" onclick="${back}">Back</button><button class="primaryButton compactButton" onclick="downloadExportReport(event)">Download Excel</button></div></div><div class="filterPanel"><h3>Summary</h3><div style="display:flex;flex-wrap:wrap;gap:12px">${cards}</div>${r.kind==='quotation'?`<p>The four status categories add up to the total. The “with” and “without” totals overlap those categories. Active invoices only.${r.unresolvedSrfReferences ? ` ${r.unresolvedSrfReferences} quotations have an SRF reference that could not be matched confidently; review the source records.` : ''}</p>`:''}${r.kind==='customer'?'<p>Invoices are matched by unique customer ID, then unique customer name. Ambiguous or unmatched invoices are excluded from rankings.</p>':''}</div>${r.kind==='customer'?`<div class="filterPanel customerTopReport"><h3>Top 5 customers (invoiced value)</h3><p>Customer names are combined; amounts include tax and matched active invoices.</p><div class="tableWrap"><table><thead><tr><th>Customer name</th><th>Total invoice value</th></tr></thead><tbody>${r.topCustomers.map(([name,value])=>`<tr><td>${escapeHtml(name)}</td><td>₹${escapeHtml(formatCurrency(value))}</td></tr>`).join('')||'<tr><td colspan="2">No matched invoices.</td></tr>'}</tbody></table></div></div>`:''}${r.quarters.length?`<div class="filterPanel"><h3>Quarterly activity</h3><p>Calendar quarters in India time; bars show record count.</p>${r.quarters.map(q=>`<div style="display:flex;align-items:center;gap:10px;margin:8px 0"><span style="min-width:75px">${escapeHtml(q[0])}</span><div style="height:16px;background:#6551ae;border-radius:5px;width:${Math.max(2,q[1]/max*60)}%"></div><strong>${q[1]}</strong>${r.hasValue?`<span>₹${formatCurrency(q[2])}</span>`:''}</div>`).join('')}</div>`:''}<div class="tableWrap"><table><thead><tr>${r.columns.map(c=>`<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${r.rows.map(row=>`<tr>${row.map(v=>`<td>${escapeHtml(v == null?'':String(v))}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${r.columns.length}">No records found.</td></tr>`}</tbody></table></div>`);
+    }
+    async function createExportWorkbook(r) {
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'BLR Calibration Service Hub';
+      workbook.created = new Date();
+      const title = {quotation:'Quotations',srf:'Service Request Forms',invoice:'Invoices',customer:'Customers'}[r.kind];
+      const palette = [['EEF2FF','3730A3'],['E8F8EF','166534'],['EAF4FF','1D4ED8'],['FFF4E5','9A3412'],['FFF0F1','9F1239'],['EEF7FF','075985'],['F3EEFE','6B21A8'],['FFF7ED','9A3412'],['FFF1F2','9F1239']];
+      const fill = color => ({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+color}});
+      const header = (sheet, text, endColumn) => {
+        sheet.mergeCells(1,1,1,endColumn); const c=sheet.getCell(1,1); c.value=text;
+        c.font={name:'Calibri',size:19,bold:true,color:{argb:'FFFFFFFF'}};c.fill=fill('312E81');c.alignment={vertical:'middle'};sheet.getRow(1).height=36;
+        sheet.mergeCells(2,1,2,endColumn); const sub=sheet.getCell(2,1);sub.value='BLR Calibration Service Hub  •  All records  •  Generated '+new Date().toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});sub.font={name:'Calibri',size:10,color:{argb:'FF64748B'}};sheet.getRow(2).height=22;
+      };
+      const summary=workbook.addWorksheet('Summary',{views:[{showGridLines:false}]});
+      summary.columns=Array.from({length:9},()=>({width:17}));header(summary,title+' summary',9);
+      r.summary.forEach(([label,value],index)=>{
+        const top=4+Math.floor(index/3)*3, left=1+(index%3)*3, [bg,ink]=palette[index%palette.length];
+        summary.mergeCells(top,left,top,left+2);summary.mergeCells(top+1,left,top+1,left+2);
+        const labelCell=summary.getCell(top,left),valueCell=summary.getCell(top+1,left);
+        labelCell.value=label;valueCell.value=value;labelCell.font={name:'Calibri',size:10,bold:true,color:{argb:'FF'+ink}};valueCell.font={name:'Calibri',size:19,bold:true,color:{argb:'FF'+ink}};
+        for(let row=top;row<=top+1;row++)for(let col=left;col<=left+2;col++)summary.getCell(row,col).fill=fill(bg);
+        labelCell.alignment={vertical:'middle',wrapText:true,indent:1};valueCell.alignment={vertical:'middle',indent:1};summary.getRow(top).height=27;summary.getRow(top+1).height=30;
+        if(typeof value==='number') valueCell.numFmt=(label.includes('(INR)') || (r.kind==='customer' && index>=6))?'#,##0.00':'#,##0';
+      });
+      const noteRow=5+Math.ceil(r.summary.length/3)*3;
+      let notes='All records. Invoiced values include tax and exclude archived invoices.';
+      if(r.kind==='quotation')notes+=' The four status categories add up to the total; with/without totals overlap. '+(r.unresolvedSrfReferences||0)+' quotations have at least one recorded SRF reference that could not be matched confidently.';
+      if(r.kind==='customer')notes+=' Invoices are matched by unique customer ID, then unique name; matched customer names are combined. Ambiguous and unmatched invoices are excluded.';
+      summary.mergeCells(noteRow,1,noteRow,9);summary.getCell(noteRow,1).value=notes;summary.getCell(noteRow,1).font={name:'Calibri',size:10,color:{argb:'FF475569'}};summary.getCell(noteRow,1).alignment={wrapText:true,vertical:'top'};summary.getRow(noteRow).height=42;
+      if(r.kind==='customer') {
+        const start=noteRow+3;summary.mergeCells(start,1,start,9);summary.getCell(start,1).value='Top 5 customers (invoiced value)';summary.getCell(start,1).font={name:'Calibri',bold:true,size:14,color:{argb:'FF312E81'}};
+        summary.mergeCells(start+1,1,start+1,6);summary.mergeCells(start+1,7,start+1,9);
+        summary.getCell(start+1,1).value='Customer name';summary.getCell(start+1,7).value='Total invoice value (INR)';
+        for(let col=1;col<=9;col++){const cell=summary.getCell(start+1,col);cell.fill=fill('E0E7FF');cell.font={bold:true,color:{argb:'FF312E81'}};}
+        r.topCustomers.forEach(([name,value],i)=>{let row=start+2+i;summary.mergeCells(row,1,row,6);summary.mergeCells(row,7,row,9);summary.getCell(row,1).value=name;summary.getCell(row,7).value=value;summary.getCell(row,7).numFmt='#,##0.00';summary.getRow(row).height=22;if(i%2===0)for(let col=1;col<=9;col++)summary.getCell(row,col).fill=fill('F5F7FC');});
+        if(!r.topCustomers.length)summary.getCell(start+2,1).value='No matched invoices.';
+      }
+      if(r.quarters.length){
+        const quarter=workbook.addWorksheet('Quarterly',{views:[{showGridLines:false,state:'frozen',ySplit:4}]});quarter.columns=[{width:19},{width:14},{width:20},...Array.from({length:20},()=>({width:2.7}))];header(quarter,'Quarterly activity',23);
+        const h=quarter.getRow(4);h.values=['Calendar quarter','Count',r.hasValue?'Value (INR)':'','Activity (record count)'];h.height=24;
+        for(let col=1;col<=23;col++){h.getCell(col).fill=fill('E0E7FF');h.getCell(col).font={bold:true,color:{argb:'FF312E81'}};}
+        const max=Math.max(1,...r.quarters.map(q=>q[1]));
+        r.quarters.forEach((q,i)=>{const row=quarter.getRow(5+i);row.values=[q[0],q[1],r.hasValue?q[2]:''];row.height=20;row.getCell(3).numFmt='#,##0.00';const bar=Math.round(q[1]/max*20);for(let col=4;col<24;col++)row.getCell(col).fill=fill(col-4<bar?'6551AE':'F1F5F9');});
+        const note=quarter.getCell(6+r.quarters.length,1);note.value='Calendar quarters in India time. The bar represents the number of records.';note.font={italic:true,color:{argb:'FF64748B'}};
+        const canvas=document.createElement('canvas');canvas.width=1200;canvas.height=520;const ctx=canvas.getContext('2d');
+        if(ctx){
+          ctx.fillStyle='#ffffff';ctx.fillRect(0,0,1200,520);ctx.fillStyle='#312e81';ctx.font='bold 27px Arial';ctx.fillText(r.kind==='customer'?'Quarterly invoiced value':'Quarterly record count',55,48);
+          const values=r.quarters.map(q=>r.kind==='customer'?q[2]:q[1]), maxValue=Math.max(1,...values), left=85, top=85, height=325, width=1060;
+          ctx.font='16px Arial';ctx.textAlign='right';for(let step=0;step<=4;step++){const y=top+height-step*height/4;ctx.strokeStyle='#e2e8f0';ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(left+width,y);ctx.stroke();ctx.fillStyle='#64748b';ctx.fillText(Math.round(maxValue*step/4).toLocaleString('en-IN'),left-12,y+5);}
+          const slot=width/r.quarters.length, barWidth=Math.min(70,slot*.62);r.quarters.forEach((q,i)=>{const x=left+slot*i+(slot-barWidth)/2, barHeight=values[i]/maxValue*height;ctx.fillStyle='#6551ae';ctx.fillRect(x,top+height-barHeight,barWidth,barHeight);ctx.save();ctx.translate(x+barWidth/2,top+height+20);ctx.rotate(-Math.PI/4);ctx.textAlign='right';ctx.fillStyle='#475569';ctx.font='15px Arial';ctx.fillText(q[0],0,0);ctx.restore();});
+          const image=workbook.addImage({base64:canvas.toDataURL('image/png'),extension:'png'});quarter.addImage(image,{tl:{col:0,row:8+r.quarters.length},ext:{width:900,height:390}});
+        }
+      }
+      const records=workbook.addWorksheet('Records',{views:[{state:'frozen',ySplit:1}]});
+      records.columns=r.columns.map((column,i)=>({width:Math.min(45,Math.max(16,column.length+4,i===3?30:0))}));records.addRow(r.columns);
+      const h=records.getRow(1);h.height=28;h.eachCell(cell=>{cell.fill=fill('312E81');cell.font={name:'Calibri',bold:true,color:{argb:'FFFFFFFF'}};cell.alignment={vertical:'middle',wrapText:true};});
+      r.rows.forEach((values,index)=>{const row=records.addRow(values.map(value=>value == null?'':value));row.eachCell({includeEmpty:true},cell=>{cell.font={name:'Calibri',size:10,color:{argb:'FF1E293B'}};cell.alignment={vertical:'top',wrapText:false};if(index%2===1)cell.fill=fill('F5F7FC');if(typeof cell.value==='number')cell.numFmt='#,##0.00';});});
+      records.autoFilter={from:{row:1,column:1},to:{row:1,column:r.columns.length}};
+      return workbook;
+    }
+    function summaryExportFilename(kind, now = new Date()) {
+      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(now).filter(part=>part.type!=='literal').map(part=>[part.type,part.value]));
+      return `${kind}-summary-${parts.year}-${parts.month}-${parts.day}_${parts.hour}-${parts.minute}-${parts.second}.xlsx`;
+    }
+    async function downloadExportReport(event) {
+      const button=event && event.currentTarget; if(button){button.disabled=true;button.textContent='Preparing Excel…';}
+      try {
+        if(!window.ExcelJS) await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='/vendor/exceljs.min.js';script.onload=resolve;script.onerror=()=>reject(new Error('Excel library could not be loaded.'));document.head.appendChild(script);});
+        const workbook=await createExportWorkbook(exportReport), data=await workbook.xlsx.writeBuffer();
+        const url=URL.createObjectURL(new Blob([data],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+        const link=document.createElement('a');link.href=url;link.download=summaryExportFilename(exportReport.kind);document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      } catch(error) { alert('Unable to create Excel report: '+(error.message || 'Unknown error')); }
+      finally {if(button){button.disabled=false;button.textContent='Download Excel';}}
+    }

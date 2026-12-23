@@ -6,6 +6,7 @@ const payroll=new Set(['getSalaryEmployees','savePayslipHistory','generateSalary
 const users=['Users','Employees'];
 const accountMethods=new Set(['login','requestPasswordReset','setPasswordFromReset','logout','resumeSession','touchSession','getEmployees','addEmployee','updateEmployee','setEmployeeActiveStatus']);
 const moduleTables={
+  getExportSummaryData:['Quotations','SRF','Customers','Instrument Catalog','Invoices','Invoice'],
   getSRFs:['SRF','Instrument Catalog','Invoices','Invoice'],
   getQuotations:['Quotations','Instrument Catalog'],
   getDashboardMetrics:['Quotations','Invoices','Invoice'],

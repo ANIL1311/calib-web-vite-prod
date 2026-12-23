@@ -3625,3 +3625,76 @@
 .customLetterheadForm summary { cursor:pointer; font-weight:600; }
 #customResults { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
 .letterheadCard.custom { border-top:5px solid #6d28d9; }
+
+/* Quotation workspace sample */
+.quotationWorkspace .panelHeader { background:linear-gradient(115deg,#f1f3ff,#fff5fa); border:1px solid #e1e5f4; border-radius:18px; padding:22px 24px; box-shadow:0 8px 24px #3046a50b; }
+.quotationWorkspace .panelHeader h2 { margin-top:5px; letter-spacing:-.035em; }
+.quotationEyebrow { color:#7253b8; font-size:10px; font-weight:800; letter-spacing:.12em; }
+.quotationWorkspace .filterPanel { background:#fff; border:1px solid #e0e5f1; border-radius:16px; padding:20px; box-shadow:0 8px 22px #263c6b0b; }
+.quotationWorkspace .filterHeader { padding-bottom:14px; margin-bottom:16px; border-bottom:1px solid #edf0f7; }
+.quotationWorkspace .filterHeader strong { color:#283b7a; font-size:15px; }
+.quotationWorkspace .filterHeader span { background:#f0efff; color:#55428c; border-radius:30px; padding:5px 10px; font-weight:700; }
+.quotationWorkspace .filterField { color:#465578; font-weight:700; }
+.quotationWorkspace .filterField input, .quotationWorkspace .filterField select { background:#f9faff; border:1px solid #d6deed; border-radius:9px; min-height:40px; }
+.quotationWorkspace .filterField input:focus, .quotationWorkspace .filterField select:focus { outline:2px solid #a5b4fc; outline-offset:1px; border-color:#7253b8; }
+.quotationWorkspace .primaryButton, .quotationWorkspace .secondaryButton { border-radius:10px; font-weight:700; transition:transform .15s,box-shadow .15s; }
+.quotationWorkspace .primaryButton:hover, .quotationWorkspace .secondaryButton:hover { transform:translateY(-1px); box-shadow:0 5px 12px #3046a520; }
+.quotationWorkspace .tableWrap:has(.quotationListTable) { border:1px solid #dfe5f0; border-radius:15px; box-shadow:0 10px 26px #2539650d; background:#fff; overflow:auto; }
+.quotationWorkspace .quotationListTable { border-collapse:collapse; }
+.quotationWorkspace .quotationListTable th { background:#edf0fa; color:#43537e; font-size:10px; letter-spacing:.07em; padding:15px 12px; }
+.quotationWorkspace .quotationListTable td { padding:15px 12px; border-bottom:1px solid #edf0f6; color:#263653; }
+.quotationWorkspace .quotationListTable tbody tr:hover { background:#f6f6ff; }
+.quotationWorkspace .quotationListTable td:first-child { color:#3046a5; font-weight:800; }
+.quotationWorkspace .quotationListTable td:nth-child(6) { color:#7253b8; font-weight:800; white-space:nowrap; }
+.quotationWorkspace .quotationIconButton { border-radius:9px; background:#f8f9ff; }
+.customerTopReport .tableWrap { margin-top:12px; }
+.customerTopReport table th:last-child, .customerTopReport table td:last-child { text-align:right; }
+@media (max-width:700px) { .quotationWorkspace .panelHeader { padding:17px; } .quotationWorkspace .filterPanel { padding:15px; } }
+
+/* Shared workspace presentation, matching the quotation sample. */
+@media screen {
+  #content .panelHeader:not(.quotationWorkspace .panelHeader) {
+    background:linear-gradient(115deg,#f1f3ff,#fff5fa);
+    border:1px solid #e1e5f4; border-radius:18px; padding:22px 24px;
+    box-shadow:0 8px 24px #3046a50b;
+  }
+  #content .panelHeader h2 { letter-spacing:-.035em; color:#202c63; }
+  #content .filterPanel:not(.quotationWorkspace .filterPanel) {
+    background:#fff; border:1px solid #e0e5f1; border-radius:16px;
+    padding:20px; box-shadow:0 8px 22px #263c6b0b;
+  }
+  #content .filterPanel .filterHeader { padding-bottom:14px; margin-bottom:16px; border-bottom:1px solid #edf0f7; }
+  #content .filterPanel .filterHeader strong { color:#283b7a; font-size:15px; }
+  #content .filterPanel .filterHeader span { background:#f0efff; color:#55428c; border-radius:30px; padding:5px 10px; font-weight:700; }
+  #content .filterPanel .filterField { color:#465578; font-weight:700; }
+  #content .filterPanel .filterField input, #content .filterPanel .filterField select,
+  #content .filterPanel .field input, #content .filterPanel .field select {
+    background:#f9faff; border:1px solid #d6deed; border-radius:9px; min-height:40px;
+  }
+  #content .filterPanel input:focus, #content .filterPanel select:focus { outline:2px solid #a5b4fc; outline-offset:1px; border-color:#7253b8; }
+  #content .primaryButton, #content .secondaryButton, #content .invoiceGenerateButton {
+    border-radius:10px; font-weight:700; transition:transform .15s,box-shadow .15s;
+  }
+  #content .primaryButton:hover:not(:disabled), #content .secondaryButton:hover:not(:disabled), #content .invoiceGenerateButton:hover:not(:disabled) {
+    transform:translateY(-1px); box-shadow:0 5px 12px #3046a520;
+  }
+  #content .tableWrap { border:1px solid #dfe5f0; border-radius:15px; box-shadow:0 10px 26px #2539650d; background:#fff; }
+  #content .tableWrap table { border-collapse:collapse; }
+  #content .tableWrap th { background:#edf0fa; color:#43537e; font-size:10px; letter-spacing:.07em; padding:15px 12px; }
+  #content .tableWrap td { padding:15px 12px; border-bottom:1px solid #edf0f6; color:#263653; }
+  #content .tableWrap tbody tr:hover { background:#f6f6ff; }
+  #content .tableWrap .quotationIconButton { border-radius:9px; background:#f8f9ff; }
+  #content .invoiceHero { border-radius:18px; box-shadow:0 8px 24px #3046a50b; }
+  #content .paginationBar { margin-top:16px; padding:4px 2px; }
+  @media (max-width:700px) {
+    #content .panelHeader:not(.quotationWorkspace .panelHeader), #content .filterPanel:not(.quotationWorkspace .filterPanel) { padding:15px; }
+    #content .tableWrap { overflow-x:auto; }
+  }
+}
+
+/* Keep the single-field customer filter controls compact on wide screens. */
+@media (min-width:701px) {
+  #content .filterGrid:has(#customerSearchFilter) { display:flex; align-items:end; }
+  #content .filterGrid:has(#customerSearchFilter) .filterField { flex:0 1 300px; }
+  #content .filterGrid:has(#customerSearchFilter) button { flex:0 0 auto; }
+}

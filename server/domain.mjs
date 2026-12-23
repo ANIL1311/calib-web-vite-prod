@@ -5050,7 +5050,17 @@ function updateSrfNumber(payload,token) {
   } catch(e) {return {success:false,message:e.message};}
 }
 
+function getExportSummaryData(token) {
+  try {
+    invoiceAuth_(token);
+    const quotations = getQuotations(token), srfs = getSRFs(token), customers = getCustomers(token);
+    for (const result of [quotations, srfs, customers]) if (!result.success) throw new Error(result.message);
+    return {success:true, quotations:quotations.records, srfs:srfs.records, customers:customers.customers, invoices:invoiceRecords_()};
+  } catch (e) { return {success:false, message:e.message}; }
+}
+
 export const operations = {
+  getExportSummaryData,
   getSrfNumberRecords,
   updateSrfNumber,
   getReferenceData,
