@@ -3,10 +3,11 @@ import {invoiceRecords_} from '../server/domain.mjs';
 import {collectReminders,buildReminderEmail,sendReminderEmail} from '../server/reminders.mjs';
 
 const preview=process.argv.includes('--preview');
+const verify=process.argv.includes('--verify');
 const now=new Date();
 const today=formatDate(now,'yyyy-MM-dd');
 const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',hourCycle:'h23'}).format(now));
-const slot=hour<12?'morning':'afternoon';
+const slot=verify?'verification':hour<12?'morning':'afternoon';
 let conn,locked=false,created=false;
 try {
   if(!preview) {
@@ -28,6 +29,7 @@ try {
   const records=await transaction(null,()=>invoiceRecords_());
   const result=collectReminders(records,today);
   const message=buildReminderEmail(result,today);
+  if(verify) message.subject='Verification: '+message.subject;
   if(preview) {
     console.log(JSON.stringify({date:today,slot,dueCount:result.due.length,next:result.next,reviewCount:result.review.length,due:result.due,review:result.review,email:{to:message.to,subject:message.subject,text:message.text}},null,2));
   } else {

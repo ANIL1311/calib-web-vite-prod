@@ -36,11 +36,11 @@ test('billed snapshot lines, missing IDs, and older invoices are handled',()=>{
 
 test('heartbeat and due emails have correct recipients, CSV and safe spreadsheet cells',()=>{
   const empty=buildReminderEmail({due:[],next:{customer:'Acme',device:'Gauge',type:'Mapping',dueDate:'2027-10-20',serial:'X'},review:[]},'2026-12-23');
-  assert.deepEqual(empty.to,['anillsm1311@gmail.com']);
+  assert.deepEqual(empty.to,['anilsm1311@gmail.com']);
   assert.match(empty.text,/20 Oct 2027/);
   const result=collectReminders([invoice('2026-12-23',[item('Calibration','=HYPERLINK("x")')])],'2027-11-23');
   const due=buildReminderEmail(result,'2027-11-23');
-  assert.equal(due.to.length,3);assert.equal(due.attachments.length,1);
+  assert.deepEqual(due.to,['anilsm1311@gmail.com','technicalblrts@gmail.com','chitra.pswamy@gmail.com']);assert.equal(due.attachments.length,1);
   assert.match(due.attachments[0].content,/'=HYPERLINK/);
   assert.match(due.html,/Customer A/);
 });

@@ -68,7 +68,7 @@ const esc=s=>clean(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const csvCell=value=>{let s=clean(value);if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
 export function buildReminderEmail(result,today) {
   const {due,next,review}=result, hasDue=due.length>0;
-  const to=hasDue?['anillsm1311@gmail.com','technicalblrts@gmail.com','chitra.pswamy@gmail.com']:['anillsm1311@gmail.com'];
+  const to=hasDue?['anilsm1311@gmail.com','technicalblrts@gmail.com','chitra.pswamy@gmail.com']:['anilsm1311@gmail.com'];
   const title=hasDue?`${due.length} device${due.length===1?'':'s'} due for calibration or mapping`:'No devices due for action';
   const nextText=next?`${next.customer} — ${next.device} (${next.type}), due ${displayDate(next.dueDate)}${next.serial?' · Serial: '+next.serial:next.id?' · ID: '+next.id:''}`:'No future device with a reliable identifier was found in the available invoices.';
   const rows=due.map(x=>`${x.customer} | ${x.device} | ${x.serial||x.id} | ${x.type} | ${displayDate(x.dueDate)} | ${x.invoice}`).join('\n');
