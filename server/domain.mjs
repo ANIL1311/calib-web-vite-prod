@@ -5103,4 +5103,4 @@ export const operations = {
   createInvoice,
   archiveInvoice
 };
-export {ensureUserSheet_, USER_HEADERS};
+export {ensureUserSheet_, USER_HEADERS, invoiceRecords_, invoiceDeviceRows_};

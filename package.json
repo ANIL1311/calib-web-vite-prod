@@ -13,7 +13,8 @@
     "db:init": "node --env-file-if-exists=.env.local scripts/init.mjs",
     "db:import": "node --env-file-if-exists=.env.local scripts/import.mjs",
     "test": "node --test",
-    "postinstall": "node scripts/vendors.mjs"
+    "postinstall": "node scripts/vendors.mjs",
+    "reminders": "node --env-file-if-exists=.env.local scripts/reminders.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",
