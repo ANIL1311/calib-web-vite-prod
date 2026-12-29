@@ -31,6 +31,6 @@ export async function startPortal(context:any){
       await loadScript(src);
     }
   }
-  await loadScript('/assets/'+page+'.js?v=export-summary-20261223d');
+  await loadScript('/assets/'+page+'.js?v=reports-20261229a');
   if(context.signedIn) await loadScript('/assets/custom-letterhead.js?v=20261221b');
 }
