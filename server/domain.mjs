@@ -5069,7 +5069,7 @@ function saveReportRawData(payload,token) {
     data.standard=Array.isArray(input.standard) ? input.standard.map(value=>String(value ?? '').trim()) : [];
     if(data.standard.length>5){const iso=reportValidityIso_(data.standard[5]);if(iso)data.standard[5]=iso;}
     if(data.standard.length>8 || data.standard.some(value=>value.length>1000)) throw new Error('Invalid standard instrument.');
-    if(!Array.isArray(input.readings) || input.readings.length>100) throw new Error('Invalid measurement rows.');
+    if(!Array.isArray(input.readings) || input.readings.length<1 || input.readings.length>100) throw new Error('Enter between 1 and 100 measurement rows.');
     data.readings=input.readings.map(row=>{
       const result={};for(const key of ['pi','m1','m2','m3']){const value=String(row?.[key] ?? '').trim();if(value && (!Number.isFinite(Number(value)) || value.length>50)) throw new Error('Measurements must be numbers.');result[key]=value;}return result;
     });

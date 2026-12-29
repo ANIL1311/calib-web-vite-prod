@@ -175,3 +175,24 @@ test('raw and uncertainty PDF preview download the displayed snapshot',async()=>
  await vm.runInContext("showReportWorkingPdfPreview('uncertainty')",context);assert.equal(created.at(-1),'updated');assert.equal(name.textContent,'File name: O-55_S-2_unit-2_uncertainty.pdf');
  vm.runInContext('downloadReportWorkingPdf();closeReportWorkingPreview();downloadReportWorkingPdf()',context);assert.equal(preview.hidden,true);assert.deepEqual(saves,['O-55_S-2_unit-2_raw.pdf','O-55_S-2_unit-2_uncertainty.pdf']);
 });
+
+
+test('raw reading deletion asks for consent, renumbers rows, and protects the last reading',async()=>{
+ const source=readFileSync(new URL('../public/assets/dashboard.js',import.meta.url),'utf8');
+ const start=source.indexOf('    const reportMasterLists ='),end=source.indexOf('    function openModule(name, code)',start);
+ let consent=false, prompts=0,updates=0;
+ const list=[];const body={isConnected:true,querySelectorAll:()=>list,contains:row=>list.includes(row)};
+ function makeRow(index){
+  const number={textContent:String(index)},inputs=['pi','m1','m2','m3'].map(key=>({dataset:{reading:key},setAttribute(name,value){this[name]=value;}}));
+  const button={disabled:false,closest:()=>row,setAttribute(name,value){this[name]=value;}};
+  const row={button,number,inputs,querySelector:selector=>selector==='[data-reading-number]'?number:button,querySelectorAll:()=>inputs,remove(){list.splice(list.indexOf(row),1);}};return row;
+ }
+ list.push(makeRow(1),makeRow(2),makeRow(3));
+ const context=vm.createContext({document:{getElementById:id=>id==='raw_readings'?body:null},confirmAction:async()=>{prompts++;return consent;},escapeHtml:String});
+ vm.runInContext(source.slice(start,end),context);vm.runInContext('updateReportReadings=()=>{updates++}',Object.assign(context,{updates:0}));
+ vm.runInContext('updateReportReadingActions()',context);assert.equal(list[0].button.disabled,false);
+ context.target=list[1].button;await vm.runInContext('deleteReportReading(target)',context);assert.equal(prompts,1);assert.equal(list.length,3);
+ consent=true;await vm.runInContext('deleteReportReading(target)',context);assert.equal(list.length,2);assert.equal(list[1].number.textContent,'2');assert.equal(list[1].inputs[0]['aria-label'],'Reading 2 pi');assert.equal(context.updates,1);
+ context.target=list[0].button;await vm.runInContext('deleteReportReading(target)',context);assert.equal(list.length,1);assert.equal(list[0].button.disabled,true);
+ context.target=list[0].button;await vm.runInContext('deleteReportReading(target)',context);assert.equal(list.length,1);assert.equal(prompts,3);
+});

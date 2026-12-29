@@ -134,6 +134,7 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   const rawSrf=rawWorkspace.srfs.find(item=>item.srfNo===srf.record.srfNo);
   assert.ok(rawSrf?.devices[0].reportDeviceId);
   const rawBase={srfRow:rawSrf.row,deviceId:rawSrf.devices[0].reportDeviceId,unit:1,revision:0,data:{dateCalibration:'2024-02-29',condition:'Good',nomenclature:'Pressure Gauge',standard:['Standard'],readings:[{pi:'2',m1:'2.031',m2:'2.032',m3:'2.029'}]}};
+  assert.equal((await request('saveReportRawData',[{...rawBase,data:{...rawBase.data,readings:[]}}],staffCookie)).body.success,false);
   const firstRaw=(await ok('saveReportRawData',[rawBase],staffCookie)).record;
   assert.equal(firstRaw.data.dueDate,'2025-02-27');
   assert.equal((await request('saveReportRawData',[rawBase],staffCookie)).body.success,false);
