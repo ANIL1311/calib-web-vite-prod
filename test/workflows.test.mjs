@@ -28,6 +28,7 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   const source=new ExcelJS.Workbook();
   source.addWorksheet('Users').addRows([['email','name','role','status','pass_hash'],
    ...[[admin,'Manager','Admin'],[staff,'Staff','User']].map(row=>[...row,'Active','sha256$salt$'+digestHex_('salt:'+password)])]);
+  source.addWorksheet('Report Standard Instruments').addRows([['Nomenclature','Make / Model','Serial No','Range','Traceable No.','Validity','Code ID','Dev-Cat'],['Legacy Gauge','Old Maker','OLD-1','0-10','T1','2027-01-01','ID-OLD','MECH']]);
   const path=join(dir,'fixture.xlsx');await source.xlsx.writeFile(path);
   execFileSync(process.execPath,['scripts/import.mjs','main',path]);
   const salaries=new ExcelJS.Workbook();salaries.addWorksheet('Payroll').addRows([['Employee ID','Employee Name','Email','Annual CTC'],['001','Employee',staff,600000]]);
@@ -56,6 +57,39 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   assert.ok((await ok('getCustomerAuditLog',[saved.recordId])).records.length>=2);
   const quote={customerName:customer.name,customerId:customer.id,type:'Calibration',paymentTerms:'15 days from invoice date',validity:'7 Days',
    items:[{quotationType:'Calibration',description:'Gauge',scope:'NABL',serviceAt:'Onsite',quantity:2,unitType:'Nos',unitPrice:100}]};
+  for(const [kind,values] of [['standard',['Gauge','Maker','S1','0-10','T1','2027-09-03','ID1','MECH','','','','']],['duc',['Gauge','WI-1','C1','Method','25 °C','55%']],['resolution',['bar','0.001']]]) {
+   const initial=(await ok('getReportMasterData',[kind],staffCookie)).records;
+   assert.equal(initial.length,kind==='standard'?1:0);
+   if(kind==='standard'){assert.deepEqual(initial[0].values.slice(0,8),['Legacy Gauge','Old Maker','OLD-1','0-10','T1','2027-01-01','ID-OLD','MECH']);assert.deepEqual(initial[0].values.slice(8),['','','','']);}
+   const created=(await ok('saveReportMasterData',[kind,{values}],staffCookie)).records.find(row=>row.values[0]===values[0]);
+   assert.deepEqual(created.values,values);
+   const updatedValues=[...values];updatedValues[0]+=' updated';
+   const updated=(await ok('saveReportMasterData',[kind,{...created,values:updatedValues}],staffCookie)).records.find(row=>row.id===created.id);
+   assert.deepEqual(updated.values,updatedValues);
+   assert.equal((await request('saveReportMasterData',[kind,{...created,values}],staffCookie)).body.success,false);
+   assert.deepEqual((await ok('getReportMasterData',[kind],staffCookie)).records.find(row=>row.id===created.id).values,updatedValues);
+  }
+  const datedValues=['Dated gauge','Maker','D1','','','29/02/2028','','','','','',''];
+  const dated=(await ok('saveReportMasterData',['standard',{values:datedValues}],staffCookie)).records.find(row=>row.values[0]==='Dated gauge');
+  assert.equal(dated.values[5],'2028-02-29');
+  assert.equal((await request('saveReportMasterData',['standard',{...dated,values:dated.values.map((value,index)=>index===5?'31/02/2028':value)}],staffCookie)).body.success,false);
+  const stdMaster=(await ok('getReportMasterData',['standard'],staffCookie)).records.find(row=>row.values[0]==='Gauge updated');
+  const masterValues=[...stdMaster.values];masterValues.splice(8,4,'0.005304','0.0204','0.04896','bar updated');
+  assert.deepEqual((await ok('saveReportMasterData',['standard',{...stdMaster,values:masterValues}],staffCookie)).records.find(row=>row.id===stdMaster.id).values,masterValues);
+  assert.equal((await request('saveReportMasterData',['standard',{values:[...masterValues.slice(0,8),'-1','0.02','0.04','bar']}],staffCookie)).body.success,false);
+  assert.equal((await request('saveReportMasterData',['standard',{values:[...masterValues.slice(0,8),'0.01','0.02','0.04','']}],staffCookie)).body.success,false);
+  assert.equal((await request('saveReportMasterData',['standard',{values:[...masterValues.slice(0,8),'0.01','0.02','0.04','PSI']}],staffCookie)).body.success,false);
+  const uncertaintyMaster={device:'Pressure Gauge',unit:'bar updated',standardCode:'ID1',points:[{pi:'2',m1:'2.031',m2:'2.032',m3:'2.029',resolution:'0.25',standardUncertainty:'0.005304',standardCoverage:'2',standardAccuracy:'0.0204',scope:'0.04896',coverage:'2'}]};
+  const savedMaster=(await ok('saveReportUncertaintyMaster',[uncertaintyMaster],staffCookie)).records[0];
+  assert.equal(savedMaster.points[0].scope,'0.04896');
+  assert.equal((await request('saveReportUncertaintyMaster',[uncertaintyMaster],staffCookie)).body.success,false);
+  assert.equal((await request('saveReportUncertaintyMaster',[{...uncertaintyMaster,device:'Other',points:[{pi:'2'},{pi:'2.0'}]}],staffCookie)).body.success,false);
+  const editedMaster=(await ok('saveReportUncertaintyMaster',[{...uncertaintyMaster,id:savedMaster.id,revision:savedMaster.revision,points:[{...uncertaintyMaster.points[0],scope:'0.05'}]}],staffCookie)).records[0];
+  assert.equal(editedMaster.points[0].scope,'0.05');
+  assert.equal((await request('saveReportUncertaintyMaster',[{...uncertaintyMaster,id:savedMaster.id,revision:savedMaster.revision}],staffCookie)).body.success,false);
+  assert.equal((await ok('getReportUncertaintyMasters',[],staffCookie)).records.length,1);
+  assert.equal((await request('saveReportMasterData',['resolution',{values:['','1']}],staffCookie)).body.success,false);
+  assert.equal((await request('getReportMasterData',['unknown'],staffCookie)).body.success,false);
   assert.equal((await request('getReferenceData',['instrument'],staffCookie)).body.success,false);
   assert.equal((await request('saveReferenceData',['state',{code:'01',name:'No access'}],staffCookie)).body.success,false);
   const initialState=await ok('saveReferenceData',['state',{code:'7',name:'Test state'}]);
@@ -96,6 +130,32 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   const srf=await ok('createSRF',[{...draft,customerName:customer.name,quotationNo:no,reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
    calibrationAdjustments:'No',calibrationDueFrequency:'Annual',conformityRequired:'No',capacityNablScope:'Yes',receiptCondition:'Good',probableCompletionDate:'2026-12-01'}]);
   await ok('getSRFByNo',[srf.record.srfNo]);
+  const rawWorkspace=await ok('getReportRawWorkspace',[],staffCookie);
+  const rawSrf=rawWorkspace.srfs.find(item=>item.srfNo===srf.record.srfNo);
+  assert.ok(rawSrf?.devices[0].reportDeviceId);
+  const rawBase={srfRow:rawSrf.row,deviceId:rawSrf.devices[0].reportDeviceId,unit:1,revision:0,data:{dateCalibration:'2024-02-29',condition:'Good',nomenclature:'Pressure Gauge',standard:['Standard'],readings:[{pi:'2',m1:'2.031',m2:'2.032',m3:'2.029'}]}};
+  const firstRaw=(await ok('saveReportRawData',[rawBase],staffCookie)).record;
+  assert.equal(firstRaw.data.dueDate,'2025-02-27');
+  assert.equal((await request('saveReportRawData',[rawBase],staffCookie)).body.success,false);
+  const nextRaw=(await ok('saveReportRawData',[{...rawBase,revision:firstRaw.revision,data:{...rawBase.data,dateCalibration:'2026-03-16'}}],staffCookie)).record;
+  assert.equal(nextRaw.data.dueDate,'2027-03-15');
+  const calcBase={srfRow:rawBase.srfRow,deviceId:rawBase.deviceId,unit:1,rawRevision:nextRaw.revision,revision:0,data:{ulr:'ULR-123',points:[{standardUncertainty:'0.005304',standardCoverage:'2',standardAccuracy:'0.0204',accuracyDivisor:'1.732',resolutionDivisor:'1.732',repeatDivisor:'1.732',hysteresisDivisor:'1.732',coverage:'2',scope:'0.04896'}]}};
+  const calculation=(await ok('saveReportCalculations',[calcBase],staffCookie)).record;
+  assert.equal(calculation.data.ulr,'ULR-123');assert.equal(calculation.data.rawRevision,nextRaw.revision);
+  const withOverride=(await ok('saveReportCalculations',[{...calcBase,revision:calculation.revision,data:{...calcBase.data,points:[{...calcBase.data.points[0],m1Override:'-1.5',uncertaintyOverride:'0.3',manualFields:['standardAccuracy']}]}}],staffCookie)).record;
+  assert.equal(withOverride.data.points[0].m1Override,'-1.5');assert.equal(withOverride.data.points[0].uncertaintyOverride,'0.3');
+  assert.deepEqual(withOverride.data.points[0].manualFields,['standardAccuracy']);
+  assert.equal((await request('saveReportCalculations',[calcBase],staffCookie)).body.success,false);
+  assert.equal((await request('saveReportCalculations',[{...calcBase,revision:calculation.revision,rawRevision:1}],staffCookie)).body.success,false);
+  assert.equal((await request('saveReportCalculations',[{...calcBase,revision:calculation.revision,data:{...calcBase.data,points:[{coverage:'0'}]}}],staffCookie)).body.success,false);
+  assert.equal((await ok('getReportRawWorkspace',[],staffCookie)).calculations[0].data.ulr,'ULR-123');
+  assert.equal(Number(rawSrf.devices[0].quantity),2);
+  await ok('saveReportRawData',[{...rawBase,unit:2,data:{...rawBase.data,serialNo:'SECOND'}}],staffCookie);
+  const cannotRemove=(await request('createSRF',[{...srf.record,devices:[{...rawSrf.devices[0],quantity:1}]}],staffCookie)).body;
+  assert.equal(cannotRemove.success,false);assert.match(cannotRemove.message,/saved report raw data/);
+  assert.equal((await request('saveReportRawData',[{...rawBase,revision:nextRaw.revision,data:{...rawBase.data,dateCalibration:'2026-02-30'}}],staffCookie)).body.success,false);
+  assert.equal((await request('saveReportRawData',[{...rawBase,revision:nextRaw.revision,unit:999}],staffCookie)).body.success,false);
+  assert.equal((await ok('getReportRawWorkspace',[],staffCookie)).records.find(item=>item.srfRow===rawSrf.row).data.dateCalibration,'2026-03-16');
   const standalone=(await ok('createSRF',[{...draft,customerName:customer.name,quotationNo:'',reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
    calibrationAdjustments:'No',calibrationDueFrequency:'Annual',conformityRequired:'No',capacityNablScope:'Yes',receiptCondition:'Good',probableCompletionDate:'2026-12-01'}])).record;
   const nonNabl=(await ok('createSRF',[{...draft,customerName:customer.name,quotationNo:'',devices:draft.devices.map(device=>({...device,scope:'Non-NABL'})),reviewedAcceptedByRole:'TM',accessories:'None',specificInstructions:'None',
@@ -130,6 +190,9 @@ test('imported workbooks and portal workflows on an isolated MySQL database',asy
   assert.equal((await request('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:standalone.srfNo}],adminCookie)).body.success,false);
   assert.equal((await request('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:'O/9876'}],staffCookie)).body.success,false);
   const renumber=await ok('updateSrfNumber',[{id:numberRecord.id,revision:numberRecord.revision,oldNo:numberRecord.srfNo,newNo:'O/9876'}]);
+  const renumberedRaw=await ok('getReportRawWorkspace',[],staffCookie);
+  assert.equal(renumberedRaw.srfs.find(item=>item.row===rawSrf.row).srfNo,'O/9876');
+  assert.equal(renumberedRaw.records.find(item=>item.srfRow===rawSrf.row).data.dateCalibration,'2026-03-16');
   assert.ok(renumber.records.some(r=>r.srfNo==='O/9876' && r.invoiceNos.length===1));
   assert.equal((await ok('getSRFByNo',['O/9876'])).record.srfNo,'O/9876');
   const changedWorkspace=await ok('getInvoiceWorkspace');

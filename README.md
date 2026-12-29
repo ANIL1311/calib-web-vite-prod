@@ -2,6 +2,8 @@
 
 The production server defaults to port 3000 and uses the `PORT` environment variable when provided. The development server runs locally at http://127.0.0.1:5176. The frontend uses React 19, the App Router, vinext and Vite 8, following the UDP frontend stack. React renders the sign-in and dashboard shells. The existing calibration forms, calculations, print layouts and PDF generators run as browser JavaScript. The Node API uses MySQL 8.4 and InnoDB transactions.
 
+For new user-facing date-only fields, lists, previews and generated documents, use DD/MM/YYYY. Store and exchange date-only values as YYYY-MM-DD, and preserve existing non-date placeholders.
+
 ## Running locally
 
 Use Node 22.13 or newer. The private MySQL launcher targets macOS with Homebrew. Install MySQL with `brew install mysql@8.4`. Run these commands from this repository.

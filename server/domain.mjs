@@ -2982,6 +2982,7 @@ function normalizeDevices_(devices) {
   return devices
     .map(function(device) {
       return {
+        reportDeviceId: String(device.reportDeviceId || '').trim(),
         nomenclature: String(device.nomenclature || "").trim(),
         make: String(device.make || "").trim(),
         model: String(device.model || "").trim(),
@@ -4284,6 +4285,15 @@ function saveSrf_(obj, sessionToken) {
     const existingIndex = obj.srfNo ? values.findIndex(function(row, index) { return index > 0 && String(row[noIndex]) === obj.srfNo; }) : -1;
     if (obj.srfNo && existingIndex < 1) return { success: false, message: "SRF not found. Refresh the list." };
     const existing = existingIndex > 0 ? mapSrfRow_(headerInfo.normalizedHeaders, values[existingIndex]) : null;
+    // Preserve report links through SRF edits and reject removing a device with saved raw data.
+    devices.forEach((device)=>{
+      if(!device.reportDeviceId) device.reportDeviceId=randomUUID();
+    });
+    if(new Set(devices.map(device=>device.reportDeviceId)).size!==devices.length) return {success:false,message:'Duplicate device identity. Refresh the SRF and try again.'};
+    if(existing) {
+      const saved=reportRawRows_().filter(record=>record.srfRow===existingIndex+1);
+      if(saved.some(record=>!devices.some(device=>device.reportDeviceId===record.deviceId && Number(device.quantity || 1)>=record.unit))) return {success:false,message:'A device or quantity has saved report raw data and cannot be removed from this SRF.'};
+    }
     if (existing && String(obj.quotationNo || "") !== existing.quotationNo) return { success: false, message: "The linked quotation cannot be changed." };
     const groups = [];
     ["Lab", "Onsite"].forEach(function(serviceAt) {
@@ -4893,6 +4903,183 @@ function archiveInvoice(invoiceNo, revision, reason, token) {
 
 }
 
+function reportValidityIso_(value) {
+  const text=String(value ?? '').trim(), iso=text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/), local=text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if(!iso && !local)return '';
+  const year=Number(iso?iso[1]:local[3]), month=Number(iso?iso[2]:local[2]), day=Number(iso?iso[3]:local[1]);
+  if(year<1000)return '';
+  const date=new Date(Date.UTC(year,month-1,day)), canonical=[String(year).padStart(4,'0'),String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===canonical?canonical:'';
+}
+
+const REPORT_MASTER_LISTS = {
+  standard: {table:'Report Standard Instruments', fields:['Nomenclature','Make / Model','Serial No','Range','Traceable No.','Validity','Code ID','Dev-Cat','Expanded standard uncertainty (k=2)','Standard accuracy (absolute)','Accreditation scope (absolute)','Uncertainty unit']},
+  duc: {table:'Report Devices Under Calibration', fields:['Nomenclature','Calibration WI no','Code','Method Used','Standard Temp','Standard Humidity']},
+  resolution: {table:'Report Resolution Units', fields:['UNIT','Decimal point']}
+};
+function reportMasterSheet_(kind) {
+  const definition=REPORT_MASTER_LISTS[kind];
+  if(!definition) throw new Error('Unknown report master list.');
+  const sheet=getOrCreateSheet_(definition.table,definition.fields);
+  if(kind==='standard')syncHeaderColumns_(sheet,definition.fields);
+  return sheet;
+}
+function reportMasterRows_(kind) {
+  const rows=reportMasterSheet_(kind).getDataRange().getValues();
+  return rows.slice(1).map((row,index)=>({id:index+2,revision:digestHex_(JSON.stringify(row)),values:row.map(value=>String(value ?? ''))}));
+}
+function getReportMasterData(kind,token) {
+  try { const auth=requireSession_(token); if(!auth.ok) throw new Error(auth.message); return {success:true,records:reportMasterRows_(kind),units:kind==='standard'?reportMasterRows_('resolution').map(row=>row.values[0]):[]}; }
+  catch(e) {return {success:false,message:e.message};}
+}
+function saveReportMasterData(kind,payload,token) {
+  try {
+    const auth=requireSession_(token); if(!auth.ok) throw new Error(auth.message);
+    const definition=REPORT_MASTER_LISTS[kind]; if(!definition) throw new Error('Unknown report master list.');
+    const sheet=reportMasterSheet_(kind), existing=reportMasterRows_(kind), id=Number(payload?.id || 0);
+    if(!Number.isInteger(id) || id<0) throw new Error('Invalid record.');
+    const current=id ? existing.find(record=>record.id===id) : null;
+    if(id && (!current || current.revision!==payload.revision)) throw new Error('This record changed. Refresh and try again.');
+    if(!Array.isArray(payload?.values) || payload.values.length!==definition.fields.length) throw new Error('Invalid record fields.');
+    const values=payload.values.map(value=>String(value ?? '').trim());
+    if(!values[0]) throw new Error('Enter '+definition.fields[0]+'.');
+    if(values.some(value=>value.length>1000)) throw new Error('Each field must be at most 1000 characters.');
+    if(kind==='standard') {
+      const validity=values[5], previous=current?.values[5] || '';
+      if(validity!==previous && validity && validity!=='--'){
+        const iso=reportValidityIso_(validity);
+        if(!iso)throw new Error('Validity must be a valid date in DD/MM/YYYY format or --.');
+        values[5]=iso;
+      }
+      if(values.slice(8,11).some(value=>value!=='' && (!Number.isFinite(Number(value)) || Number(value)<0)))throw new Error('Uncertainty, accuracy and accreditation scope must be non-negative numbers.');
+      if(values.slice(8,11).some(value=>value!=='') && !values[11])throw new Error('Select the unit for uncertainty, accuracy and accreditation scope.');
+      if(values[11] && !reportMasterRows_('resolution').some(row=>row.values[0]===values[11]))throw new Error('Select a unit from Resolution Units.');
+    }
+    if(id) sheet.getRange(id,1,1,values.length).setValues([values]); else sheet.appendRow(values);
+    return {success:true,records:reportMasterRows_(kind)};
+  } catch(e) {return {success:false,message:e.message};}
+}
+
+const REPORT_UNCERTAINTY_MASTER_FIELDS=['Device Nomenclature','Unit','Standard Code ID','Rows JSON'];
+const REPORT_UNCERTAINTY_POINT_FIELDS=['pi','m1','m2','m3','resolution','standardUncertainty','standardCoverage','standardAccuracy','accuracyDivisor','resolutionDivisor','repeatDivisor','hysteresisDivisor','coverage','scope','repeatOverride','hysteresisOverride'];
+function reportUncertaintyMasterSheet_(){return getOrCreateSheet_('Report Uncertainty Master',REPORT_UNCERTAINTY_MASTER_FIELDS);}
+function reportUncertaintyMasterRows_(){
+  return reportUncertaintyMasterSheet_().getDataRange().getValues().slice(1).map((row,index)=>({id:index+2,revision:digestHex_(JSON.stringify(row)),device:String(row[0] || ''),unit:String(row[1] || ''),standardCode:String(row[2] || ''),points:JSON.parse(row[3] || '[]')}));
+}
+function getReportUncertaintyMasters(token){
+  try{const auth=requireSession_(token);if(!auth.ok)throw new Error(auth.message);const resolutions=reportMasterRows_('resolution');return {success:true,records:reportUncertaintyMasterRows_(),units:resolutions.map(row=>row.values[0]),resolutions,devices:reportMasterRows_('duc').map(row=>row.values[0])};}
+  catch(e){return {success:false,message:e.message};}
+}
+function saveReportUncertaintyMaster(payload,token){
+  try{
+    const auth=requireSession_(token);if(!auth.ok)throw new Error(auth.message);
+    const sheet=reportUncertaintyMasterSheet_(),existing=reportUncertaintyMasterRows_(),id=Number(payload?.id || 0),current=id?existing.find(row=>row.id===id):null;
+    if(!Number.isInteger(id) || id<0 || (id && (!current || current.revision!==payload.revision)))throw new Error('This master changed. Refresh before saving.');
+    const device=String(payload?.device || '').trim(),unit=String(payload?.unit || '').trim(),standardCode=String(payload?.standardCode || '').trim();
+    if(!device || device.length>200 || standardCode.length>200)throw new Error('Enter a device name and a valid standard code.');
+    if(!reportMasterRows_('resolution').some(row=>row.values[0]===unit))throw new Error('Select a unit from Resolution Units.');
+    const norm=value=>String(value).trim().replace(/\s+/g,' ').toLowerCase();
+    if(existing.some(row=>row.id!==id && norm(row.device)===norm(device) && norm(row.unit)===norm(unit) && norm(row.standardCode)===norm(standardCode)))throw new Error('An uncertainty master already exists for this device, unit and standard.');
+    if(!Array.isArray(payload?.points) || !payload.points.length || payload.points.length>100)throw new Error('Add between 1 and 100 reference readings.');
+    const signed=['pi','m1','m2','m3'],positive=['standardCoverage','accuracyDivisor','resolutionDivisor','repeatDivisor','hysteresisDivisor','coverage'],seen=new Set();
+    const points=payload.points.map((point,index)=>{
+      const item={};for(const key of REPORT_UNCERTAINTY_POINT_FIELDS){const value=String(point?.[key] ?? '').trim();if(value && (!Number.isFinite(Number(value)) || (!signed.includes(key) && Number(value)<0) || (positive.includes(key) && Number(value)<=0) || value.length>50))throw new Error('Reading '+(index+1)+': enter valid numeric values and positive factors.');item[key]=value;}
+      if(item.pi==='')throw new Error('Reading '+(index+1)+': enter a DUC reading.');
+      if(item.standardUncertainty!=='' && item.standardCoverage==='')throw new Error('Reading '+(index+1)+': enter the standard coverage factor.');
+      const pi=Number(item.pi);if(seen.has(pi))throw new Error('DUC readings must be unique within this master.');seen.add(pi);
+      return item;
+    });
+    const row=[device,unit,standardCode,JSON.stringify(points)];
+    if(id)sheet.getRange(id,1,1,row.length).setValues([row]);else sheet.appendRow(row);
+    return {success:true,records:reportUncertaintyMasterRows_()};
+  }catch(e){return {success:false,message:e.message};}
+}
+
+const REPORT_RAW_HEADERS=['SRF Row','Device ID','Unit','Record JSON','Revision'];
+function reportRawSheet_() { return getOrCreateSheet_('Report Raw Data',REPORT_RAW_HEADERS); }
+function reportRawRows_() {
+  return reportRawSheet_().getDataRange().getValues().slice(1).map((row,index)=>({id:index+2,srfRow:Number(row[0]),deviceId:String(row[1]),unit:Number(row[2]),data:JSON.parse(row[3] || '{}'),revision:Number(row[4] || 1)}));
+}
+function reportSources_() {
+  const sheet=getSrfSheet_(), rows=sheet.getDataRange().getValues(), headers=rows[0].map(normalizeHeader_), deviceColumn=headers.indexOf('devices_json');
+  return rows.slice(1).map((row,index)=>{
+    const srf=mapSrfRow_(headers,row); if(!srf.srfNo) return null;
+    let changed=false;
+    srf.devices.forEach(device=>{if(!device.reportDeviceId){device.reportDeviceId=randomUUID();changed=true;}});
+    if(changed){const updated=row.slice();updated[deviceColumn]=JSON.stringify(srf.devices);sheet.getRange(index+2,1,1,updated.length).setValues([updated]);}
+    return {row:index+2,srfNo:srf.srfNo,customerName:srf.customerName,customerAddress:srf.reportingAddress || srf.customerAddress,createdAt:srf.createdAt,devices:srf.devices};
+  }).filter(Boolean).reverse();
+}
+function getReportRawWorkspace(token) {
+  try {
+    const auth=requireSession_(token);if(!auth.ok) throw new Error(auth.message);
+    return {success:true,srfs:reportSources_(),records:reportRawRows_(),calculations:reportCalculationRows_(),masters:{standard:reportMasterRows_('standard'),duc:reportMasterRows_('duc'),resolution:reportMasterRows_('resolution'),uncertainty:reportUncertaintyMasterRows_()}};
+  } catch(e){return {success:false,message:e.message};}
+}
+function reportCalculationSheet_(){return getOrCreateSheet_('Report Certificate and Uncertainty',['SRF Row','Device ID','Unit','Record JSON','Revision']);}
+function reportCalculationRows_(){return reportCalculationSheet_().getDataRange().getValues().slice(1).map((row,index)=>({id:index+2,srfRow:Number(row[0]),deviceId:String(row[1]),unit:Number(row[2]),data:JSON.parse(row[3] || '{}'),revision:Number(row[4] || 1)}));}
+function reportReadingComplete_(reading){return ['pi','m1','m2','m3'].every(key=>String(reading?.[key] ?? '').trim()!=='' && Number.isFinite(Number(reading[key])));}
+function saveReportCalculations(payload,token){
+  try {
+    const auth=requireSession_(token);if(!auth.ok)throw new Error(auth.message);
+    const srfRow=Number(payload?.srfRow),deviceId=String(payload?.deviceId || ''),unit=Number(payload?.unit);
+    const srf=reportSources_().find(item=>item.row===srfRow),device=srf?.devices.find(item=>item.reportDeviceId===deviceId);
+    if(!device || !Number.isInteger(unit) || unit<1 || unit>Number(device.quantity || 1))throw new Error('The SRF device changed. Refresh and try again.');
+    const raw=reportRawRows_().find(row=>row.srfRow===srfRow && row.deviceId===deviceId && row.unit===unit);
+    if(!raw || !Array.isArray(raw.data.readings) || !raw.data.readings.some(reportReadingComplete_))throw new Error('Save complete raw readings before creating a certificate or uncertainty calculation.');
+    if(!/pressure\s+gauge/i.test(String(raw.data.nomenclature || device.nomenclature || '')))throw new Error('This calculation is available for pressure gauges only.');
+    if(Number(payload.rawRevision)!==raw.revision)throw new Error('Raw data changed. Refresh before saving.');
+    const existing=reportCalculationRows_().find(row=>row.srfRow===srfRow && row.deviceId===deviceId && row.unit===unit);
+    if((existing && Number(payload.revision)!==existing.revision) || (!existing && Number(payload.revision || 0)!==0))throw new Error('Certificate or uncertainty data changed. Refresh before saving.');
+    const source=payload.data || {}, fields=['ulr','issueDate','conversionFactor','reviewedBy','reviewerRole'];
+    const data={rawRevision:raw.revision};for(const field of fields){data[field]=String(source[field] ?? '').trim();if(data[field].length>1000)throw new Error('A field is too long.');}
+    if(source.certificateNotes!==undefined){data.certificateNotes=String(source.certificateNotes ?? '').trim();if(data.certificateNotes.length>5000)throw new Error('Certificate notes are too long.');}
+    if(data.issueDate)reportDueDate_(data.issueDate);
+    if(!Array.isArray(source.points) || source.points.length!==raw.data.readings.length || source.points.length>100)throw new Error('Measurement rows changed. Refresh before saving.');
+    const keys=['standardUncertainty','standardCoverage','standardAccuracy','accuracyDivisor','resolutionDivisor','repeatDivisor','hysteresisDivisor','coverage','scope','repeatOverride','hysteresisOverride','uncertaintyOverride','piOverride','m1Override','m2Override','m3Override','resolutionOverride'];
+    const positive=['standardCoverage','accuracyDivisor','resolutionDivisor','repeatDivisor','hysteresisDivisor','coverage'];
+    const signed=['piOverride','m1Override','m2Override','m3Override'];
+    const masterFields=['standardUncertainty','standardCoverage','standardAccuracy','accuracyDivisor','resolutionDivisor','repeatDivisor','hysteresisDivisor','coverage','scope'];
+    data.points=source.points.map(point=>{const result={};for(const key of keys){const value=String(point?.[key] ?? '').trim();if(value && (!Number.isFinite(Number(value)) || (!signed.includes(key) && Number(value)<0) || value.length>50 || (positive.includes(key) && Number(value)===0)))throw new Error('Enter valid values and positive coverage factors.');result[key]=value;}const manual=point?.manualFields;if(manual!==undefined && (!Array.isArray(manual) || manual.some(key=>!masterFields.includes(key))))throw new Error('Invalid uncertainty source.');result.manualFields=[...new Set(manual || [])];return result;});
+    const revision=existing?existing.revision+1:1,row=[srfRow,deviceId,unit,JSON.stringify(data),revision],sheet=reportCalculationSheet_();
+    if(existing)sheet.getRange(existing.id,1,1,row.length).setValues([row]);else sheet.appendRow(row);
+    return {success:true,record:{srfRow,deviceId,unit,data,revision}};
+  }catch(e){return {success:false,message:e.message};}
+}
+function reportDueDate_(date) {
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter a valid calibration date.');
+  const [year,month,day]=date.split('-').map(Number), actual=new Date(Date.UTC(year,month-1,day));
+  if(actual.toISOString().slice(0,10)!==date) throw new Error('Enter a valid calibration date.');
+  const anniversary=new Date(Date.UTC(year+1,month-1,Math.min(day,new Date(Date.UTC(year+1,month,0)).getUTCDate())));
+  anniversary.setUTCDate(anniversary.getUTCDate()-1);return anniversary.toISOString().slice(0,10);
+}
+function saveReportRawData(payload,token) {
+  try {
+    const auth=requireSession_(token);if(!auth.ok) throw new Error(auth.message);
+    const srfRow=Number(payload?.srfRow), unit=Number(payload?.unit), deviceId=String(payload?.deviceId || '');
+    const srf=reportSources_().find(item=>item.row===srfRow), device=srf?.devices.find(item=>item.reportDeviceId===deviceId);
+    if(!device || !Number.isInteger(unit) || unit<1 || unit>Number(device.quantity || 1)) throw new Error('The SRF device changed. Refresh the list and try again.');
+    const existing=reportRawRows_().find(item=>item.srfRow===srfRow && item.deviceId===deviceId && item.unit===unit);
+    if((existing && Number(payload.revision)!==existing.revision) || (!existing && Number(payload.revision || 0)!==0)) throw new Error('This raw data changed. Refresh before saving.');
+    const fields=['certificateSuffix','dateReceipt','dateCalibration','condition','wiNo','methodCode','method','nomenclature','make','serialNo','codeId','rangeStart','rangeEnd','unitName','resolution','location','accuracy','temperature','humidity','temperatureStart','temperatureEnd','humidityStart','humidityEnd','parameter','remarks','calibratedBy','checkedBy'];
+    const input=payload.data || {}, data={};
+    for(const key of fields){data[key]=String(input[key] ?? '').trim();if(data[key].length>2000) throw new Error('A field is too long.');}
+    if(data.dateCalibration) data.dueDate=reportDueDate_(data.dateCalibration); else data.dueDate='';
+    if(data.dateReceipt) reportDueDate_(data.dateReceipt);
+    data.standard=Array.isArray(input.standard) ? input.standard.map(value=>String(value ?? '').trim()) : [];
+    if(data.standard.length>5){const iso=reportValidityIso_(data.standard[5]);if(iso)data.standard[5]=iso;}
+    if(data.standard.length>8 || data.standard.some(value=>value.length>1000)) throw new Error('Invalid standard instrument.');
+    if(!Array.isArray(input.readings) || input.readings.length>100) throw new Error('Invalid measurement rows.');
+    data.readings=input.readings.map(row=>{
+      const result={};for(const key of ['pi','m1','m2','m3']){const value=String(row?.[key] ?? '').trim();if(value && (!Number.isFinite(Number(value)) || value.length>50)) throw new Error('Measurements must be numbers.');result[key]=value;}return result;
+    });
+    const json=JSON.stringify(data);if(json.length>200000) throw new Error('Raw data is too large.');
+    const revision=existing ? existing.revision+1 : 1, row=[srfRow,deviceId,unit,json,revision], sheet=reportRawSheet_();
+    if(existing) sheet.getRange(existing.id,1,1,row.length).setValues([row]);else sheet.appendRow(row);
+    return {success:true,record:{srfRow,deviceId,unit,data,revision}};
+  } catch(e){return {success:false,message:e.message};}
+}
+
 // Reference records remain in their original rows so historical documents and
 // catalog backfills do not revive entries an administrator has removed.
 function referenceAdmin_(token) {
@@ -5060,6 +5247,13 @@ function getExportSummaryData(token) {
 }
 
 export const operations = {
+  getReportUncertaintyMasters,
+  saveReportUncertaintyMaster,
+  saveReportCalculations,
+  getReportRawWorkspace,
+  saveReportRawData,
+  getReportMasterData,
+  saveReportMasterData,
   getExportSummaryData,
   getSrfNumberRecords,
   updateSrfNumber,

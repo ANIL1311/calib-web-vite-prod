@@ -3698,3 +3698,59 @@
   #content .filterGrid:has(#customerSearchFilter) .filterField { flex:0 1 300px; }
   #content .filterGrid:has(#customerSearchFilter) button { flex:0 0 auto; }
 }
+
+/* Raw calibration entry: distinguish sourced values from editable inputs. */
+#reportRawForm { display:grid; gap:16px; }
+#reportRawForm .quotationSection { background:#fff; border:1px solid #dce5f1; border-left:4px solid #526bb3; border-radius:12px; padding:18px; box-shadow:0 4px 18px #243b6810; min-width:0; }
+#reportRawForm .quotationSection h3 { margin:0 0 14px; color:#243e75; }
+#reportRawForm .field input:not([type=hidden]), #reportRawForm .field select, #reportRawForm .field textarea, #reportRawForm #raw_readings input { background:#fffaf0; border:1px solid #dfcba2; color:#263653; }
+#reportRawForm .field input[readonly], #reportRawForm .field textarea[readonly], #reportRawForm .field [data-report-auto] { background:#e9f2fc; border-color:#a8c5e4; color:#244969; }
+#reportRawForm .field input:focus, #reportRawForm .field textarea:focus, #reportRawForm .field select:focus { outline:2px solid #879ee1; outline-offset:1px; }
+.reportRawLegend { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; color:#465a75; font-size:12px; }
+.reportRawLegend span { display:inline-flex; align-items:center; gap:7px; font-weight:700; }
+.reportRawLegend i { width:14px; height:14px; border-radius:4px; display:inline-block; }
+.reportAutoSwatch { background:#e9f2fc; border:1px solid #a8c5e4; }
+.reportManualSwatch { background:#fffaf0; border:1px solid #dfcba2; }
+.reportStandardGrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-top:14px; }
+#reportRawForm .reportStandardGrid textarea { box-sizing:border-box; width:100%; min-height:64px; padding:9px 10px; resize:vertical; overflow-wrap:anywhere; white-space:pre-wrap; }
+.reportUnitSuffix { display:block; margin-top:4px; color:#426187; font-size:12px; font-weight:600; }
+#reportRawForm #raw_readings input { min-width:82px; width:100%; padding:7px; border-radius:6px; }
+@media (max-width:700px) { .reportStandardGrid { grid-template-columns:1fr; } #reportRawForm .formGrid { grid-template-columns:1fr; } }
+.reportRowActions { display:flex; flex-wrap:wrap; gap:6px; min-width:220px; }
+#reportCalculationForm { display:grid; gap:16px; }
+#reportCalculationForm .quotationSection, .reportPoint { background:#fff; border:1px solid #dce5f1; border-left:4px solid #526bb3; border-radius:12px; padding:18px; min-width:0; }
+#reportCalculationForm h3 { color:#243e75; margin:0 0 12px; }
+.reportDetailGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px; margin:12px 0; }
+.reportDetailGrid > div { background:#f1f6fc; border:1px solid #dce9f5; border-radius:8px; padding:9px 11px; min-width:0; }
+.reportDetailGrid dt { color:#506a86; font-size:11px; font-weight:700; }
+.reportDetailGrid dd { margin:5px 0 0; color:#243653; overflow-wrap:anywhere; white-space:pre-wrap; }
+.reportCalcNote { color:#435675; font-size:13px; line-height:1.5; }
+.reportOverride { margin-top:10px; padding:10px; background:#f8faff; border:1px solid #e1e7f0; border-radius:8px; }
+.reportOverride summary { cursor:pointer; font-weight:700; color:#354d79; }
+#reportCalculationForm .field input { background:#fffaf0; border:1px solid #dfcba2; }
+.reportCertificateSheet { background:#fff; border:1px solid #526079; color:#172335; padding:20px; overflow:hidden; }
+.reportCertificateSheet h2 { text-align:center; font-size:19px; letter-spacing:.04em; margin:0 0 18px; }
+.reportCertificateSheet h3 { background:#e7edf5; border:1px solid #9aaabd; padding:7px 9px; font-size:13px; margin:15px 0 0 !important; }
+.certificateMeta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0; border-left:1px solid #c3cbd6; border-top:1px solid #c3cbd6; }
+.certificateMeta > div, .certificateMeta > label { display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-width:0; padding:8px; border-right:1px solid #c3cbd6; border-bottom:1px solid #c3cbd6; white-space:pre-wrap; overflow-wrap:anywhere; }
+.certificateMeta > div strong { min-width:135px; font-size:12px; }
+.certificateMeta .field { display:block; }
+.certificateMeta .field input { display:block; width:100%; }
+.certificateEnd { text-align:center; margin-top:24px; font-weight:700; }
+.reportUncertaintyTable { overflow-x:auto; max-width:100%; }
+.reportUncertaintyTable table { min-width:3400px; table-layout:auto; }
+#content .reportUncertaintyTable th, #content .reportUncertaintyTable td { white-space:normal; vertical-align:middle; min-width:95px; padding:8px; }
+.reportUncertaintyTable input { width:100%; min-width:90px; padding:7px; border-radius:5px; border:1px solid #b7c7dc; background:#fffaf0; }
+.reportUncertaintyTable input:disabled { color:#263653; opacity:1; background:#eef4fa; }
+.reportUncertaintyTable input::placeholder { color:#607b96; opacity:1; }
+@media (max-width:700px) { .certificateMeta { grid-template-columns:1fr; } }
+.reportCertificatePages { padding:16px; background:#e9edf5; border-radius:12px; overflow:auto; max-height:80vh; }
+.reportCertificatePages canvas { display:block; width:100%; max-width:850px; height:auto; margin:0 auto 18px; background:#fff; box-shadow:0 3px 12px #17255422; }
+.reportMasterSource { padding:15px 18px; border:1px solid #9fc7df; border-left:4px solid #2780ad; border-radius:10px; background:#edf7fc; color:#244961; }
+.reportMasterSource p { margin:7px 0; overflow-wrap:anywhere; }
+.reportMasterSourceValues { display:flex; flex-wrap:wrap; gap:8px 20px; margin:8px 0; }
+.reportMasterSourceValues span { background:#fff; border:1px solid #c6deec; border-radius:7px; padding:6px 9px; font-size:12px; }
+#reportCalculationForm input.reportMasterValue, .reportUncertaintyTable input.reportMasterValue:disabled { background:#def2ff; border-color:#76b9d9; color:#174f70; }
+#reportCalculationForm .field small { display:block; margin-top:4px; color:#536d80; font-weight:400; }
+#content .reportUncertaintyTable th:last-child, #content .reportUncertaintyTable td:last-child { position:sticky; right:0; z-index:1; min-width:65px; background:#f4f8fc; box-shadow:-3px 0 7px #243b6814; }
+#content .reportMasterTable th:last-child, #content .reportMasterTable td:last-child { position:sticky; right:0; z-index:1; min-width:65px; background:#f4f8fc; box-shadow:-3px 0 7px #243b6814; }

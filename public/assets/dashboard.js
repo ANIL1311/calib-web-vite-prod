@@ -1847,7 +1847,474 @@ const CURRENT_USER = window.portalContext.user;
       try {const r=invoiceWorkspace.records[index];createInvoicePdfDocument(r).save(invoicePdfFileName(r));}catch(e){alert(e.message || 'Unable to download invoice PDF.');}
     }
 
+    const reportMasterLists = {
+      standard: {title:'Standard Instrument Used', fields:['Nomenclature','Make / Model','Serial No','Range','Traceable No.','Validity','Code ID','Dev-Cat','Expanded standard uncertainty (k=2)','Standard accuracy (absolute)','Accreditation scope (absolute)','Uncertainty unit']},
+      duc: {title:'Device Under Calibration (DUC)', fields:['Nomenclature','Calibration WI no','Code','Method Used','Standard Temp','Standard Humidity']},
+      resolution: {title:'Resolution Units', fields:['UNIT','Decimal point']}
+    };
+    let reportMasterKind='standard', reportMasterRecords=[], reportMasterFilter='', reportMasterPage=1, reportMasterUnits=[];
+    function reportMasterLabel(field,index){return reportMasterKind==='standard'?({8:'Uncertainty of Std (expanded, k=2)',9:'Accuracy of Standard (absolute)',10:'Scope of Accreditation (absolute)',11:'Unit'})[index] || field:field;}
+    function loadReportMasterData(kind) {
+      reportMasterKind=reportMasterLists[kind] ? kind : 'standard'; reportMasterFilter=''; reportMasterPage=1;
+      showLoading('Loading report master data','Please wait while records are refreshed.');
+      portalRpc.withSuccessHandler(function(result) {
+        if(!result?.success) return showError('Report data unavailable',result?.message || 'Unable to load records.',"loadReportMasterData() ");
+        reportMasterRecords=result.records || []; reportMasterUnits=result.units || []; renderReportMasterData();
+      }).withFailureHandler(function(){showError('Report data unavailable','Unable to contact the server.',"loadReportMasterData() ");}).getReportMasterData(reportMasterKind,getSessionToken());
+    }
+    function renderReportMasterData() {
+      const definition=reportMasterLists[reportMasterKind];
+      const filtered=reportMasterRecords.filter(record=>record.values.some(value=>String(value).toLowerCase().includes(reportMasterFilter)));
+      const pages=Math.max(1,Math.ceil(filtered.length/PAGE_SIZE)); reportMasterPage=Math.min(reportMasterPage,pages);
+      const entries=filtered.slice((reportMasterPage-1)*PAGE_SIZE,reportMasterPage*PAGE_SIZE);
+      const columns=reportMasterKind==='standard'?[0,1,2,8,9,10,11,3,4,5,6,7]:definition.fields.map((_,i)=>i);
+      setContent(`<div class="moduleHeader"><div><h2>Reports</h2><p>Maintain the master data for report generation.</p></div><button class="primaryButton" type="button" disabled title="Report generation is coming later">Generate report</button></div>
+        <div class="formActions"><button type="button" class="secondaryButton" onclick="loadReportRawWorkspace()">SRF raw data</button>${Object.entries(reportMasterLists).map(([key,list])=>`<button type="button" class="${key===reportMasterKind?'primaryButton':'secondaryButton'}" ${key===reportMasterKind?'aria-current="page"':''} onclick="loadReportMasterData('${key}')">${escapeHtml(list.title)}</button>`).join('')}<button type="button" class="secondaryButton" onclick="loadUncertaintyMasters()">Uncertainty master</button></div>
+        ${reportMasterKind==='standard'?'<p class="reportCalcNote">Use the pencil to enter the standard uncertainty, accuracy, accreditation scope and unit used in uncertainty calculations.</p>':''}<div class="formActions"><label class="field">Search<input id="reportMasterSearch" type="search" value="${escapeHtml(reportMasterFilter)}" onkeydown="if(event.key==='Enter'){event.preventDefault();filterReportMasterData()}"></label><button type="button" class="secondaryButton" onclick="filterReportMasterData()">Search</button><button type="button" class="primaryButton" onclick="editReportMasterData(0)">Add record</button></div>
+        <div class="tableWrap reportMasterTable"><table><thead><tr>${columns.map(i=>`<th>${escapeHtml(reportMasterLabel(definition.fields[i],i))}</th>`).join('')}<th>Action</th></tr></thead><tbody>${entries.map(record=>`<tr>${columns.map(i=>`<td>${escapeHtml((reportMasterKind==='standard' && i===5?reportValidityDisplay(record.values[i]):record.values[i]) || '—')}</td>`).join('')}<td><button class="quotationIconButton" type="button" title="Edit record" aria-label="Edit record" onclick="editReportMasterData(${record.id})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l11-11-4-4L4 16zM13.5 6.5l4 4"></path></svg></button></td></tr>`).join('') || `<tr><td colspan="${definition.fields.length+1}">No matching records.</td></tr>`}</tbody></table></div>
+        <div class="formActions"><span>${filtered.length} record(s) · Page ${reportMasterPage} of ${pages}</span><button class="secondaryButton compactButton" type="button" ${reportMasterPage===1?'disabled':''} onclick="changeReportMasterPage(-1)">Previous</button><button class="secondaryButton compactButton" type="button" ${reportMasterPage===pages?'disabled':''} onclick="changeReportMasterPage(1)">Next</button></div>`);
+    }
+    function filterReportMasterData(){reportMasterFilter=document.getElementById('reportMasterSearch').value.trim().toLowerCase();reportMasterPage=1;renderReportMasterData();}
+    function changeReportMasterPage(delta){reportMasterPage+=delta;renderReportMasterData();}
+    function editReportMasterData(id) {
+      const definition=reportMasterLists[reportMasterKind], record=reportMasterRecords.find(entry=>entry.id===id);
+      if(id && !record) return;
+      const control=index=>{const field=definition.fields[index],validity=reportMasterKind==='standard' && index===5,value=validity?reportValidityDisplay(record?.values[index]):record?.values[index] || '';return `<label class="field">${escapeHtml(reportMasterLabel(field,index))}${validity?' (DD/MM/YYYY)':''}${index===0?' *':''}${reportMasterKind==='standard' && index===11?`<select id="reportMasterField_${index}"><option value="">Select unit</option>${reportMasterUnits.map(unit=>`<option value="${escapeHtml(unit)}" ${unit===record?.values[index]?'selected':''}>${escapeHtml(unit)}</option>`).join('')}</select>`:`<input id="reportMasterField_${index}" ${validity?'inputmode="numeric" placeholder="DD/MM/YYYY"':reportMasterKind==='standard' && index>=8?'type="number" min="0" step="any"':'maxlength="1000"'} ${index===0?'required':''} value="${escapeHtml(value)}">`}</label>`;};
+      const inputs=reportMasterKind==='standard'?`<section class="reportMasterSource"><h3>Uncertainty calculation values</h3><p>Enter standard uncertainty at k=2, accuracy and accreditation scope as absolute values in the selected unit. These values load into uncertainty for this instrument.</p><div class="formGrid">${[8,9,10,11].map(control).join('')}</div></section><h3>Instrument details</h3><div class="formGrid">${[0,1,2,3,4,5,6,7].map(control).join('')}</div>`:`<div class="formGrid">${definition.fields.map((_,index)=>control(index)).join('')}</div>`;
+      setContent(`<div class="moduleHeader"><div><h2>${id?'Edit':'Add'} ${escapeHtml(definition.title)}</h2><p>Enter the master data for this record.</p></div></div><form id="reportMasterForm" onsubmit="saveReportMasterForm(event,${id})">${inputs}<p id="reportMasterMessage" role="alert"></p><div class="formActions"><button class="primaryButton" type="submit">Save</button><button class="secondaryButton" type="button" onclick="renderReportMasterData()">Cancel</button></div></form>`);
+      document.getElementById('reportMasterField_0').focus();
+    }
+    async function saveReportMasterForm(event,id) {
+      event.preventDefault(); const form=event.currentTarget, definition=reportMasterLists[reportMasterKind], record=reportMasterRecords.find(entry=>entry.id===id);
+      const payload={id,revision:record?.revision,values:definition.fields.map((_,index)=>document.getElementById('reportMasterField_'+index).value)};
+      const button=form.querySelector('button[type="submit"]');button.disabled=true;
+      const confirmed=await confirmAction({title:id?'Save changes?':'Create record?',message:'The '+definition.title+' master data will be updated.',confirmLabel:id?'Save changes':'Create record'});
+      if(!confirmed){button.disabled=false;return;}
+      portalRpc.withSuccessHandler(function(result){if(!result?.success){button.disabled=false;document.getElementById('reportMasterMessage').textContent=result?.message || 'Unable to save.';return;}reportMasterRecords=result.records || [];renderReportMasterData();})
+        .withFailureHandler(function(){button.disabled=false;document.getElementById('reportMasterMessage').textContent='Unable to contact the server.';}).saveReportMasterData(reportMasterKind,payload,getSessionToken());
+    }
+
+    let uncertaintyMasters=[], uncertaintyMasterUnits=[], uncertaintyMasterResolutions=[], uncertaintyMasterDevices=[], uncertaintyMasterDraft=null;
+    const uncertaintyMasterInputs=[['pi','DUC reading Pi'],['m1','T1'],['m2','T2'],['m3','T3'],['resolution','DUC resolution'],['standardUncertainty','Uncertainty of standard'],['standardCoverage','Standard factor'],['standardAccuracy','Accuracy of standard'],['accuracyDivisor','Accuracy divisor'],['resolutionDivisor','Resolution divisor'],['repeatDivisor','Repeat divisor'],['hysteresisDivisor','Hysteresis divisor'],['coverage','Coverage factor'],['scope','Accreditation scope'],['repeatOverride','Repeatability override'],['hysteresisOverride','Hysteresis override']];
+    const uncertaintyMasterOutputs=[['meanDuc','Mean DUC'],['mean','Mean standard'],['deviation','Deviation'],['residual','Xi − Xa'],['stdev','Std dev'],['count','n'],['typeA','Type A'],['repeat','Repeatability'],['hysteresis','Hysteresis'],['u1','U1'],['u2','U2'],['u3','U3'],['u4','U4'],['u5','U5'],['degrees','Degrees'],['combined','Uc'],['effective','Effective degrees'],['expanded','Expanded'],['reported','Reported']];
+    function loadUncertaintyMasters(){
+      showLoading('Loading uncertainty master','Please wait while records are refreshed.');
+      portalRpc.withSuccessHandler(function(result){if(!result?.success)return showError('Uncertainty master unavailable',result?.message || 'Unable to load records.','loadUncertaintyMasters()');uncertaintyMasters=result.records || [];uncertaintyMasterUnits=result.units || [];uncertaintyMasterResolutions=result.resolutions || [];uncertaintyMasterDevices=result.devices || [];renderUncertaintyMasters();}).withFailureHandler(function(){showError('Uncertainty master unavailable','Unable to contact the server.','loadUncertaintyMasters()');}).getReportUncertaintyMasters(getSessionToken());
+    }
+    function renderUncertaintyMasters(){
+      setContent(`<div class="moduleHeader"><div><h2>Reports</h2><p>Maintain reusable uncertainty inputs by device and reading.</p></div></div><div class="formActions"><button type="button" class="secondaryButton" onclick="loadReportRawWorkspace()">SRF raw data</button>${Object.entries(reportMasterLists).map(([key,list])=>`<button type="button" class="secondaryButton" onclick="loadReportMasterData('${key}')">${escapeHtml(list.title)}</button>`).join('')}<button type="button" class="primaryButton" aria-current="page">Uncertainty master</button></div><p class="reportCalcNote">Each master is matched by device, unit and, when supplied, standard code. Reference readings show the same calculations as Uncertainty; customer measurements always come from the SRF raw data.</p><div class="formActions"><button type="button" class="primaryButton" onclick="editUncertaintyMaster(0)">Add uncertainty master</button></div><div class="tableWrap reportMasterTable"><table><thead><tr><th>Device nomenclature</th><th>Unit</th><th>Standard code / ID</th><th>Reference readings</th><th>Action</th></tr></thead><tbody>${uncertaintyMasters.map(row=>`<tr><td>${escapeHtml(row.device)}</td><td>${escapeHtml(row.unit)}</td><td>${escapeHtml(row.standardCode || 'Any standard')}</td><td>${row.points.length}</td><td><button type="button" class="quotationIconButton" aria-label="Edit uncertainty master" title="Edit uncertainty master" onclick="editUncertaintyMaster(${row.id})">✎</button></td></tr>`).join('') || '<tr><td colspan="5">No uncertainty masters yet.</td></tr>'}</tbody></table></div>`);
+    }
+    function newUncertaintyMasterPoint(){return {pi:'',m1:'',m2:'',m3:'',resolution:'',standardUncertainty:'',standardCoverage:'2',standardAccuracy:'',accuracyDivisor:'1.732',resolutionDivisor:'1.732',repeatDivisor:'1.732',hysteresisDivisor:'1.732',coverage:'2',scope:'',repeatOverride:'',hysteresisOverride:''};}
+    function uncertaintyMasterPointRow(point,index){
+      return `<tr>${uncertaintyMasterInputs.map(([key,label])=>`<td><input type="number" step="any" ${['pi','m1','m2','m3'].includes(key)?'':'min="0"'} ${key==='pi'?'required':''} aria-label="${escapeHtml(label)} reference ${index+1}" value="${escapeHtml(point[key] || '')}" oninput="updateUncertaintyMasterPoint(${index},'${key}',this.value)"></td>`).join('')}${uncertaintyMasterOutputs.map(([key])=>`<td id="um_${index}_${key}">—</td>`).join('')}<td><button type="button" class="secondaryButton compactButton" onclick="removeUncertaintyMasterPoint(${index})">Remove</button></td></tr>`;
+    }
+    function editUncertaintyMaster(id){
+      const record=uncertaintyMasters.find(row=>row.id===id);if(id && !record)return;
+      uncertaintyMasterDraft={id,revision:record?.revision || '',device:record?.device || '',unit:record?.unit || '',standardCode:record?.standardCode || '',points:record?.points.map(point=>Object.assign(newUncertaintyMasterPoint(),point)) || [newUncertaintyMasterPoint()]};
+      renderUncertaintyMasterEditor();
+    }
+    function renderUncertaintyMasterEditor(){
+      const d=uncertaintyMasterDraft;
+      setContent(`<div class="moduleHeader"><div><h2>${d.id?'Edit':'Add'} uncertainty master</h2><p>Configure reference points for a device and measurement unit.</p></div><button type="button" class="secondaryButton" onclick="renderUncertaintyMasters()">Back</button></div><form id="uncertaintyMasterForm" onsubmit="saveUncertaintyMaster(event)"><div class="formGrid"><label class="field">Device nomenclature *<input id="um_device" list="um_devices" required value="${escapeHtml(d.device)}" oninput="uncertaintyMasterDraft.device=this.value"><datalist id="um_devices">${uncertaintyMasterDevices.map(name=>`<option value="${escapeHtml(name)}"></option>`).join('')}</datalist></label><label class="field">Unit *<select id="um_unit" required onchange="uncertaintyMasterDraft.unit=this.value;refreshUncertaintyMasterTotals()"><option value="">Select unit</option>${uncertaintyMasterUnits.map(unit=>`<option value="${escapeHtml(unit)}" ${unit===d.unit?'selected':''}>${escapeHtml(unit)}</option>`).join('')}</select></label><label class="field">Standard code / ID (optional)<input value="${escapeHtml(d.standardCode)}" oninput="uncertaintyMasterDraft.standardCode=this.value"></label></div><p class="reportCalcNote">Enter one unique DUC reading per row. T1–T3 and resolution are optional reference values for reviewing the calculation. For certificates, matched readings use the SRF’s raw measurements, not these reference measurements. Empty uncertainty inputs can come from the selected standard instrument.</p><div class="tableWrap reportUncertaintyTable"><table><thead><tr>${uncertaintyMasterInputs.map(([,label])=>`<th>${escapeHtml(label)}</th>`).join('')}${uncertaintyMasterOutputs.map(([,label])=>`<th>${escapeHtml(label)}</th>`).join('')}<th>Action</th></tr></thead><tbody id="um_points">${d.points.map(uncertaintyMasterPointRow).join('')}</tbody></table></div><div class="formActions"><button type="button" class="secondaryButton" onclick="addUncertaintyMasterPoint()">Add reference reading</button></div><p id="um_message" role="alert"></p><div class="formActions"><button type="submit" class="primaryButton">Save master</button><button type="button" class="secondaryButton" onclick="renderUncertaintyMasters()">Cancel</button></div></form>`);
+      refreshUncertaintyMasterTotals();
+    }
+    function updateUncertaintyMasterPoint(index,key,value){uncertaintyMasterDraft.points[index][key]=value;refreshUncertaintyMasterTotals();}
+    function refreshUncertaintyMasterTotals(){
+      uncertaintyMasterDraft.points.forEach((point,index)=>{const result=reportMeasurement(point,Object.assign({},reportCalcDefaults,point),point.resolution);for(const [key] of uncertaintyMasterOutputs){const element=document.getElementById('um_'+index+'_'+key);if(element)element.textContent=result?reportCalcDisplay(result[key],uncertaintyMasterDraft.unit,3):'—';}});
+    }
+    function addUncertaintyMasterPoint(){uncertaintyMasterDraft.points.push(newUncertaintyMasterPoint());renderUncertaintyMasterEditor();}
+    function removeUncertaintyMasterPoint(index){if(uncertaintyMasterDraft.points.length<=1)return;uncertaintyMasterDraft.points.splice(index,1);renderUncertaintyMasterEditor();}
+    async function saveUncertaintyMaster(event){
+      event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type="submit"]');button.disabled=true;
+      if(!await confirmAction({title:'Save uncertainty master?',message:'These inputs will be available for matching device readings in reports.',confirmLabel:'Save master'})){button.disabled=false;return;}
+      portalRpc.withSuccessHandler(function(result){if(!result?.success){button.disabled=false;document.getElementById('um_message').textContent=result?.message || 'Unable to save.';return;}uncertaintyMasters=result.records || [];renderUncertaintyMasters();}).withFailureHandler(function(){button.disabled=false;document.getElementById('um_message').textContent='Unable to contact the server.';}).saveReportUncertaintyMaster(uncertaintyMasterDraft,getSessionToken());
+    }
+
+    let reportRawWorkspace=null, reportRawFilter='', reportRawPage=1, reportRawSelection=null;
+    function loadReportRawWorkspace() {
+      showLoading('Loading SRFs','Please wait while report data is refreshed.');
+      portalRpc.withSuccessHandler(function(result){
+        if(!result?.success)return showError('Report data unavailable',result?.message || 'Unable to load SRFs.','loadReportRawWorkspace()');
+        reportRawWorkspace=result;renderReportRawList();
+      }).withFailureHandler(function(){showError('Report data unavailable','Unable to contact the server.','loadReportRawWorkspace()');}).getReportRawWorkspace(getSessionToken());
+    }
+    function reportRawEntries() {
+      return (reportRawWorkspace?.srfs || []).flatMap(srf=>(srf.devices || []).flatMap(device=>Array.from({length:Math.min(10000,Math.max(1,Number(device.quantity)||1))},(_,index)=>({srf,device,unit:index+1,quantity:Number(device.quantity)||1}))));
+    }
+    function reportRawRecord(entry) {return (reportRawWorkspace?.records || []).find(record=>record.srfRow===entry.srf.row && record.deviceId===entry.device.reportDeviceId && record.unit===entry.unit);}
+    function renderReportRawList() {
+      const entries=reportRawEntries().filter(entry=>[entry.srf.srfNo,entry.srf.customerName,entry.device.nomenclature,entry.device.serialNo,entry.device.idNo].some(value=>String(value || '').toLowerCase().includes(reportRawFilter)));
+      const pages=Math.max(1,Math.ceil(entries.length/PAGE_SIZE));reportRawPage=Math.min(reportRawPage,pages);
+      const shown=entries.slice((reportRawPage-1)*PAGE_SIZE,reportRawPage*PAGE_SIZE);
+      setContent(`<div class="moduleHeader"><div><h2>Reports</h2><p>Enter raw calibration data for each SRF device.</p></div><button type="button" class="primaryButton" disabled title="Report generation is coming later">Generate report</button></div>
+      <div class="formActions"><button type="button" class="primaryButton" aria-current="page">SRF raw data</button>${Object.entries(reportMasterLists).map(([key,list])=>`<button type="button" class="secondaryButton" onclick="loadReportMasterData('${key}')">${escapeHtml(list.title)}</button>`).join('')}<button type="button" class="secondaryButton" onclick="loadUncertaintyMasters()">Uncertainty master</button></div>
+      <div class="formActions"><label class="field">Search SRF, customer or device<input type="search" id="reportRawSearch" value="${escapeHtml(reportRawFilter)}" onkeydown="if(event.key==='Enter'){event.preventDefault();filterReportRawList()}"></label><button type="button" class="secondaryButton" onclick="filterReportRawList()">Search</button></div>
+      <div class="tableWrap"><table><thead><tr><th>SRF No</th><th>Customer</th><th>Device</th><th>Serial / ID</th><th>Calibration at</th><th>Raw data</th><th>Action</th></tr></thead><tbody>${shown.map(entry=>{const saved=reportRawRecord(entry),ready=reportHasReadings(saved) && reportIsPressureGauge(entry,saved),globalIndex=reportRawEntries().findIndex(item=>item.srf.row===entry.srf.row && item.device.reportDeviceId===entry.device.reportDeviceId && item.unit===entry.unit);return `<tr><td>${escapeHtml(entry.srf.srfNo)}</td><td>${escapeHtml(entry.srf.customerName)}</td><td>${escapeHtml(entry.device.nomenclature || '—')}${entry.quantity>1?' · '+entry.unit+' of '+entry.quantity:''}</td><td>${escapeHtml([entry.device.serialNo,entry.device.idNo].filter(Boolean).join(' / ') || '—')}</td><td>${escapeHtml(entry.device.serviceAt || (/^O\//i.test(entry.srf.srfNo)?'Onsite':'Lab'))}</td><td>${saved?'Saved':'Not entered'}</td><td><div class="reportRowActions"><button type="button" class="secondaryButton compactButton" onclick="openReportRaw(${globalIndex})">${saved?'Edit raw data':'Enter raw data'}</button><button type="button" class="secondaryButton compactButton" ${ready?'':'disabled title="Available for pressure gauges with at least one complete saved raw reading"'} onclick="openReportCalculation(${globalIndex},'certificate')">Certificate</button><button type="button" class="secondaryButton compactButton" ${ready?'':'disabled title="Available for pressure gauges with at least one complete saved raw reading"'} onclick="openReportCalculation(${globalIndex},'uncertainty')">Uncertainty</button></div></td></tr>`;}).join('') || '<tr><td colspan="7">No matching SRF devices.</td></tr>'}</tbody></table></div>
+      <div class="formActions"><span>${entries.length} device(s) · Page ${reportRawPage} of ${pages}</span><button type="button" class="secondaryButton compactButton" ${reportRawPage===1?'disabled':''} onclick="changeReportRawPage(-1)">Previous</button><button type="button" class="secondaryButton compactButton" ${reportRawPage===pages?'disabled':''} onclick="changeReportRawPage(1)">Next</button></div>`);
+    }
+    function filterReportRawList(){reportRawFilter=formValue('reportRawSearch').toLowerCase();reportRawPage=1;renderReportRawList();}
+    function changeReportRawPage(delta){reportRawPage+=delta;renderReportRawList();}
+    function reportDueDate(value) {
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return '';
+      const [year,month,day]=value.split('-').map(Number), original=new Date(Date.UTC(year,month-1,day));
+      if(original.toISOString().slice(0,10)!==value)return '';
+      const result=new Date(Date.UTC(year+1,month-1,Math.min(day,new Date(Date.UTC(year+1,month,0)).getUTCDate())));result.setUTCDate(result.getUTCDate()-1);return result.toISOString().slice(0,10);
+    }
+    function reportDisplayDate(value) { return /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.slice(8,10)+'/'+value.slice(5,7)+'/'+value.slice(0,4) : ''; }
+    // Date-only values are stored as ISO and displayed to users as DD/MM/YYYY.
+    function reportValidityIso(value){
+      const text=String(value ?? '').trim(),iso=text.match(/^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/),local=text.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if(!iso && !local)return '';
+      const year=Number(iso?iso[1]:local[3]),month=Number(iso?iso[2]:local[2]),day=Number(iso?iso[3]:local[1]);
+      if(year<1000)return '';
+      const date=new Date(Date.UTC(year,month-1,day)),canonical=[String(year).padStart(4,'0'),String(month).padStart(2,'0'),String(day).padStart(2,'0')].join('-');
+      return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10)===canonical?canonical:'';
+    }
+    function reportValidityDisplay(value){const text=String(value ?? '').trim(),iso=reportValidityIso(text);return iso?reportDisplayDate(iso):text;}
+    function reportRawField(key,label,value,options={}) {
+      return `<label class="field"><span>${escapeHtml(label)}</span><input id="raw_${key}" type="${options.type || 'text'}" ${options.readonly?'readonly':''} ${options.auto?'data-report-auto="true"':''} ${options.step?'step="any"':''} ${options.oninput?'oninput="'+options.oninput+'"':''} value="${escapeHtml(String(value ?? ''))}">${options.unit?`<small class="reportUnitSuffix" data-report-unit>${escapeHtml(options.unit)}</small>`:''}</label>`;
+    }
+    function openReportRaw(index) {
+      const entry=reportRawEntries()[index];if(!entry)return;
+      reportRawSelection=entry;const saved=reportRawRecord(entry), device=entry.device, srf=entry.srf;
+      const matches=reportRawWorkspace.masters.duc.filter(record=>String(record.values[0]).trim().toLowerCase()===String(device.nomenclature || '').trim().toLowerCase());
+      const match=matches.length===1?matches[0].values:[], old=saved?.data || {};
+      const data=Object.assign({nomenclature:device.nomenclature || '',make:device.make || '',serialNo:device.serialNo || '',codeId:device.idNo || '',condition:'Good',wiNo:match[1] || '',methodCode:match[2] || '',method:match[3] || '',temperature:match[4] || '',humidity:match[5] || '',parameter:'Mechanical : Pressure',standard:[],readings:Array.from({length:9},()=>({}))},old);
+      const service=device.serviceAt || (/^O\//i.test(srf.srfNo)?'Onsite':'Lab'), prefix=service==='Onsite'?'BLR / O /':'BLR / L /';
+      const standards=reportRawWorkspace.masters.standard, units=reportRawWorkspace.masters.resolution.map(record=>record.values[0]);
+      const standardMatches=standards.some(record=>record.values.slice(0,6).every((value,index)=>index===5?reportValidityDisplay(value)===reportValidityDisplay(data.standard?.[index]):String(value || '')===String(data.standard?.[index] || '')));
+      if(data.unitName && !units.includes(data.unitName))units.push(data.unitName);
+      const autoValues={nomenclature:device.nomenclature,make:device.make,serialNo:device.serialNo,codeId:device.idNo,wiNo:match[1],methodCode:match[2],method:match[3],temperature:match[4],humidity:match[5]};
+      const fields=(items)=>items.map(item=>reportRawField(item[0],item[1],data[item[0]],Object.assign({},item[2],{auto:!!autoValues[item[0]] && data[item[0]]===autoValues[item[0]]}))).join('');
+      setContent(`<div class="moduleHeader"><div><h2>Raw calibration data</h2><p>Pressure gauge form · ${escapeHtml(srf.srfNo)} · ${escapeHtml(device.nomenclature || 'Device')}${entry.quantity>1?' · '+entry.unit+' of '+entry.quantity:''}</p></div><button type="button" class="secondaryButton" onclick="renderReportRawList()">Back to SRFs</button></div>
+      <form id="reportRawForm" onsubmit="saveReportRawForm(event)" oninput="reportMarkManual(event)"><div class="reportRawLegend"><span><i class="reportAutoSwatch"></i> Prefilled or calculated</span><span><i class="reportManualSwatch"></i> Manual entry</span><small>Editable prefilled fields become manual when changed.</small></div><section class="quotationSection"><h3>Certificate of calibration</h3><div class="formGrid">
+      ${reportRawField('prefix','Certificate prefix',prefix,{readonly:true})}${reportRawField('certificateSuffix','Certificate number',data.certificateSuffix)}${reportRawField('srfNo','SRF No',srf.srfNo,{readonly:true})}${reportRawField('customer','Customer name',srf.customerName,{readonly:true})}${reportRawField('address','Customer address',srf.customerAddress,{readonly:true})}${reportRawField('service','Calibration done at',service,{readonly:true})}
+      ${fields([['dateReceipt','Date of receipt',{type:'date'}],['dateCalibration','Date of calibration',{type:'date',oninput:'updateReportDueDate()'}]])}${reportRawField('dueDate','Recommended calibration due (DD/MM/YYYY)',reportDisplayDate(data.dueDate || reportDueDate(data.dateCalibration || '')),{readonly:true})}
+      <label class="field"><span>Condition of DUC on receipt <button type="button" class="inlineEditButton" aria-label="Edit condition" title="Edit condition" onclick="document.getElementById('raw_condition').readOnly=false;document.getElementById('raw_condition').focus()">✎</button></span><input id="raw_condition" readonly value="${escapeHtml(data.condition)}"></label>
+      ${fields([['wiNo','Calibration WI no'],['methodCode','Code'],['method','Method used']])}</div>${!match.length && !saved?'<p>No unique DUC master match was found; enter the method details manually.</p>':''}</section>
+      <section class="quotationSection"><h3>Device under calibration (DUC) details</h3><div class="formGrid">${fields([['nomenclature','Nomenclature'],['make','Make'],['serialNo','Serial No'],['codeId','Code / ID No'],['rangeStart','Range start',{type:'number',step:true}],['rangeEnd','Range end',{type:'number',step:true}]])}
+      <label class="field">Resolution units<select id="raw_unitName" onchange="updateReportReadingUnit()"><option value="">Select unit</option>${units.map(unit=>`<option value="${escapeHtml(unit)}" ${unit===data.unitName?'selected':''}>${escapeHtml(unit)}</option>`).join('')}</select></label>${fields([['resolution','Resolution',{type:'number',step:true,unit:data.unitName || 'Select unit'}],['location','Instrument location'],['accuracy','x (Accuracy ±)',{unit:data.unitName || 'Select unit'}]])}</div></section>
+      <section class="quotationSection"><h3>Standard (STD) instrument used</h3><label class="field">Search nomenclature, make / model or serial number<input id="raw_standardSearch" list="reportStandardOptions" placeholder="Search and select a standard" oninput="selectReportStandard()" onchange="selectReportStandard()"></label><datalist id="reportStandardOptions">${standards.map(record=>`<option value="${escapeHtml(reportStandardLabel(record))}"></option>`).join('')}</datalist><div class="reportStandardGrid">${reportMasterLists.standard.fields.slice(0,6).map((field,i)=>`<label class="field">${escapeHtml(field)}<textarea id="raw_standard_${i}" aria-label="Standard ${escapeHtml(field)}" rows="2" ${standardMatches && data.standard?.[i]?'data-report-auto="true"':''} oninput="resizeReportStandard(this)">${escapeHtml(i===5?reportValidityDisplay(data.standard?.[i]):data.standard?.[i] || '')}</textarea></label>`).join('')}</div>${[6,7].map(i=>`<input type="hidden" id="raw_standard_${i}" value="${escapeHtml(data.standard?.[i] || '')}">`).join('')}</section>
+      <section class="quotationSection"><h3>Environmental condition</h3><div class="formGrid">${fields([['temperature','Standard temperature'],['humidity','Standard humidity']])}</div><div class="formGrid"><div><strong>Temperature</strong><div class="formGrid">${fields([['temperatureStart','Start (S)'],['temperatureEnd','End (E)']])}</div></div><div><strong>Humidity</strong><div class="formGrid">${fields([['humidityStart','Start (S)'],['humidityEnd','End (E)']])}</div></div></div></section>
+      <section class="quotationSection"><h3>Calibration results</h3><div class="formGrid">${fields([['parameter','Parameter']])}<p>All readings are in: <strong id="raw_readingUnit">${escapeHtml(data.unitName || 'Select a resolution unit')}</strong><br><small id="raw_precision"></small></p></div><div class="tableWrap"><table><thead><tr><th>Sl. No.</th><th>DUC reading Pi</th><th>M1 (UP)</th><th>M2 (DOWN)</th><th>M3 (UP)</th><th>Mean Ps</th><th>Deviation (Pi − Ps)</th></tr></thead><tbody id="raw_readings">${(data.readings || []).map((row,i)=>reportReadingRow(row,i)).join('')}</tbody></table></div><button type="button" class="secondaryButton compactButton" onclick="addReportReading()">Add reading</button></section>
+      <section class="quotationSection"><h3>Remarks and review</h3><label class="field">Remarks<textarea id="raw_remarks" rows="3">${escapeHtml(data.remarks || '')}</textarea></label><div class="formGrid">${fields([['calibratedBy','Calibrated by'],['checkedBy','Checked by']])}</div></section>
+      <p id="raw_message" role="alert"></p><div class="formActions"><button type="submit" class="primaryButton">Save raw data</button><button type="button" class="secondaryButton" onclick="showReportWorkingPdfPreview('raw')">PDF Preview</button><button type="button" class="secondaryButton" onclick="renderReportRawList()">Cancel</button></div>${reportWorkingPdfPreviewMarkup('Raw data')}</form>`);
+      document.querySelectorAll('.reportStandardGrid textarea').forEach(resizeReportStandard);updateReportReadings();
+    }
+    function reportStandardLabel(record){return [record.values[0],record.values[1],record.values[2],'#'+record.id].filter(Boolean).join(' · ');}
+    function resizeReportStandard(element){element.style.height='auto';element.style.height=Math.max(64,element.scrollHeight)+'px';}
+    function reportMarkManual(event){const target=event.target;if(target?.dataset?.reportAuto && !target.readOnly)delete target.dataset.reportAuto;}
+    function selectReportStandard(){const value=formValue('raw_standardSearch'), record=reportRawWorkspace.masters.standard.find(item=>reportStandardLabel(item)===value);if(record)reportMasterLists.standard.fields.slice(0,8).forEach((_,index)=>{const field=document.getElementById('raw_standard_'+index);field.value=index===5?reportValidityDisplay(record.values[index]):record.values[index] || '';if(index<6){field.dataset.reportAuto='true';resizeReportStandard(field);}});}
+    function updateReportDueDate(){document.getElementById('raw_dueDate').value=reportDisplayDate(reportDueDate(formValue('raw_dateCalibration')));}
+    function updateReportReadingUnit(){const unit=formValue('raw_unitName');document.getElementById('raw_readingUnit').textContent=unit || 'Select a resolution unit';document.querySelectorAll('[data-report-unit]').forEach(element=>{element.textContent=unit || 'Select unit';});updateReportReadings();}
+    function reportReadingDecimals(){const unit=formValue('raw_unitName');const record=reportRawWorkspace.masters.resolution.find(item=>String(item.values[0]).trim()===unit);const increment=String(record?.values[1] ?? '').trim();if(!increment || !Number.isFinite(Number(increment)) || Number(increment)<=0)return null;const parts=increment.toLowerCase().split('e'),fraction=(parts[0].split('.')[1] || '').length,exponent=Number(parts[1] || 0);return Math.min(12,Math.max(0,fraction-exponent));}
+    function reportReadingRow(row,index){return `<tr><td>${index+1}</td>${['pi','m1','m2','m3'].map(key=>`<td><input type="number" step="any" aria-label="Reading ${index+1} ${key}" data-reading="${key}" value="${escapeHtml(String(row[key] ?? ''))}" oninput="updateReportReadings()"></td>`).join('')}<td data-mean></td><td data-error></td></tr>`;}
+    function addReportReading(){const body=document.getElementById('raw_readings');body.insertAdjacentHTML('beforeend',reportReadingRow({},body.children.length));}
+    function updateReportReadings(){const decimals=reportReadingDecimals(), hint=document.getElementById('raw_precision');if(hint)hint.textContent=decimals===null?'Select a unit with a valid decimal point in Resolution Units to apply its precision.':`Mean and deviation are displayed to ${decimals} decimal place${decimals===1?'':'s'}.`;document.querySelectorAll('#raw_readings tr').forEach(row=>{const inputs=Array.from(row.querySelectorAll('input')), values=inputs.map(input=>input.value.trim());const complete=values.slice(1).every(value=>value!=='' && Number.isFinite(Number(value)));const mean=complete?(Number(values[1])+Number(values[2])+Number(values[3]))/3:null;const hasPi=values[0]!=='' && Number.isFinite(Number(values[0]));const format=value=>decimals===null?String(Number(value.toFixed(6))):((Number(value.toFixed(decimals))===0?0:value).toFixed(decimals));row.querySelector('[data-mean]').textContent=complete?format(mean):'—';row.querySelector('[data-error]').textContent=complete && hasPi?format(Number(values[0])-mean):'—';});}
+    function currentReportRawData(){
+      const keys=['certificateSuffix','dateReceipt','dateCalibration','condition','wiNo','methodCode','method','nomenclature','make','serialNo','codeId','rangeStart','rangeEnd','unitName','resolution','location','accuracy','temperature','humidity','temperatureStart','temperatureEnd','humidityStart','humidityEnd','parameter','remarks','calibratedBy','checkedBy'];
+      const data=Object.fromEntries(keys.map(key=>[key,formValue('raw_'+key)]));data.standard=reportMasterLists.standard.fields.slice(0,8).map((_,index)=>formValue('raw_standard_'+index));
+      data.readings=Array.from(document.querySelectorAll('#raw_readings tr')).map(row=>Object.fromEntries(Array.from(row.querySelectorAll('input')).map(input=>[input.dataset.reading,input.value])));
+      data.dueDate=data.dateCalibration?reportDueDate(data.dateCalibration):'';return data;
+    }
+    function saveReportRawForm(event){
+      event.preventDefault();const entry=reportRawSelection, existing=reportRawRecord(entry), form=event.currentTarget, button=form.querySelector('button[type="submit"]'),data=currentReportRawData();
+      button.disabled=true;portalRpc.withSuccessHandler(function(result){if(!result?.success){button.disabled=false;document.getElementById('raw_message').textContent=result?.message || 'Unable to save.';return;}loadReportRawWorkspace();}).withFailureHandler(function(){button.disabled=false;document.getElementById('raw_message').textContent='Unable to contact the server.';}).saveReportRawData({srfRow:entry.srf.row,deviceId:entry.device.reportDeviceId,unit:entry.unit,revision:existing?.revision || 0,data},getSessionToken());
+    }
+
+    function reportCompleteReading(row){return ['pi','m1','m2','m3'].every(key=>String(row?.[key] ?? '').trim()!=='' && Number.isFinite(Number(row[key])));}
+    function reportHasReadings(record){return !!record && Array.isArray(record.data?.readings) && record.data.readings.some(reportCompleteReading);}
+    function reportIsPressureGauge(entry,raw){return /pressure\s+gauge/i.test(String(raw?.data?.nomenclature || entry?.device?.nomenclature || ''));}
+    function reportCalcRecord(entry){return (reportRawWorkspace.calculations || []).find(row=>row.srfRow===entry.srf.row && row.deviceId===entry.device.reportDeviceId && row.unit===entry.unit);}
+    function reportStandardMasterDefaults(raw){
+      const snapshot=raw?.data?.standard || [],normalize=value=>String(value ?? '').trim().replace(/\s+/g,' ').toLowerCase();
+      if(!normalize(snapshot[0]))return {values:{},message:'Select a standard instrument in raw data to use its uncertainty master values.'};
+      const matches=reportRawWorkspace.masters.standard.filter(record=>[0,1,2].every(index=>normalize(record.values[index])===normalize(snapshot[index])) && (!normalize(snapshot[6]) || normalize(record.values[6])===normalize(snapshot[6])));
+      if(matches.length!==1)return {values:{},message:'The saved standard does not uniquely match a master record. Select it again in raw data.'};
+      const values=matches[0].values,unit=String(values[11] || '').trim(),readingUnit=String(raw.data.unitName || '').trim();
+      if(!values.slice(8,11).some(value=>String(value ?? '').trim()!==''))return {values:{},record:matches[0],unit,message:'Add standard uncertainty, accuracy and scope to this instrument in Standard Instrument Used.'};
+      if(!unit || !readingUnit || normalize(unit)!==normalize(readingUnit))return {values:{},record:matches[0],unit,message:'The standard uncertainty unit must match the raw reading unit before master values can be used.'};
+      const result={};[['standardUncertainty',8],['standardAccuracy',9],['scope',10]].forEach(([key,index])=>{const value=String(values[index] ?? '').trim();if(value!=='' && Number.isFinite(Number(value)) && Number(value)>=0)result[key]=value;});
+      const missing=[['standardUncertainty','standard uncertainty'],['standardAccuracy','standard accuracy'],['scope','accreditation scope']].filter(([key])=>result[key]===undefined).map(([,label])=>label);
+      return {values:result,record:matches[0],unit,message:'Values are fetched from the selected standard master in '+unit+'.'+(missing.length?' Missing from master: '+missing.join(', ')+'.':'')+' Manual overrides are retained; save after review.'};
+    }
+    const reportDeviceMasterFields=['standardUncertainty','standardCoverage','standardAccuracy','accuracyDivisor','resolutionDivisor','repeatDivisor','hysteresisDivisor','coverage','scope'];
+    function reportDeviceMasterForRaw(raw,entry){
+      const norm=value=>String(value ?? '').trim().replace(/\s+/g,' ').toLowerCase(),data=raw.data || {},code=norm(data.standard?.[6]);
+      const candidates=(reportRawWorkspace.masters.uncertainty || []).filter(record=>norm(record.device)===norm(data.nomenclature || entry?.device?.nomenclature) && norm(record.unit)===norm(data.unitName));
+      const specific=code?candidates.filter(record=>norm(record.standardCode)===code):[],generic=candidates.filter(record=>!norm(record.standardCode));
+      const chosen=specific.length?specific:generic;
+      if(chosen.length!==1)return {record:null,message:chosen.length?'More than one matching uncertainty master requires review.':'No uncertainty master matches this device, unit and standard.'};
+      return {record:chosen[0],message:'Using the device uncertainty master for matching DUC readings; SRF raw measurements are unchanged.'};
+    }
+    function reportDevicePointDefaults(deviceMaster,reading){
+      const masterPoint=deviceMaster.record?.points.find(point=>String(point.pi ?? '').trim()!=='' && String(reading.pi ?? '').trim()!=='' && Number(point.pi)===Number(reading.pi));
+      if(!masterPoint)return {};
+      const result={};for(const key of reportDeviceMasterFields){const value=String(masterPoint[key] ?? '').trim();if(value!=='' && Number.isFinite(Number(value)) && Number(value)>=0)result[key]=value;}
+      return result;
+    }
+    const reportCalcDefaults={standardUncertainty:'',standardCoverage:'2',standardAccuracy:'',accuracyDivisor:'1.732',resolutionDivisor:'1.732',repeatDivisor:'1.732',hysteresisDivisor:'1.732',coverage:'2',scope:'',repeatOverride:'',hysteresisOverride:'',uncertaintyOverride:'',piOverride:'',m1Override:'',m2Override:'',m3Override:'',resolutionOverride:''};
+    let reportCalculationSelection=null, reportCertificatePdfPreview=null, reportCertificatePreviewGeneration=0;
+    function reportCalcNumber(value){return String(value ?? '').trim()!=='' && Number.isFinite(Number(value))?Number(value):null;}
+    function reportMeasurement(row,point,resolution){
+      if(!reportCompleteReading(row))return null;
+      const pi=reportCalcNumber(point.piOverride) ?? Number(row.pi), readings=['m1','m2','m3'].map(key=>reportCalcNumber(point[key+'Override']) ?? Number(row[key])),mean=readings.reduce((a,b)=>a+b,0)/3;
+      const spread=Math.max(...readings)-Math.min(...readings), stdev=Math.sqrt(readings.reduce((sum,value)=>sum+(value-mean)**2,0)/2), typeA=stdev/Math.sqrt(3);
+      const repeat=reportCalcNumber(point.repeatOverride) ?? spread,hysteresis=reportCalcNumber(point.hysteresisOverride) ?? spread;
+      const std=reportCalcNumber(point.standardUncertainty),stdK=reportCalcNumber(point.standardCoverage),accuracy=reportCalcNumber(point.standardAccuracy),accuracyK=reportCalcNumber(point.accuracyDivisor),res=reportCalcNumber(point.resolutionOverride) ?? reportCalcNumber(resolution),resK=reportCalcNumber(point.resolutionDivisor),repeatK=reportCalcNumber(point.repeatDivisor),hystK=reportCalcNumber(point.hysteresisDivisor),coverage=reportCalcNumber(point.coverage),scope=reportCalcNumber(point.scope);
+      const available=[std,accuracy,res].every(value=>value!==null && value>=0) && [stdK,accuracyK,resK,repeatK,hystK,coverage].every(value=>value!==null && value>0) && repeat>=0 && hysteresis>=0;
+      let u1=null,u2=null,u3=null,u4=null,u5=null,combined=null,effective=null,expanded=null,reported=null;
+      if(available){u1=std/stdK;u2=accuracy/accuracyK;u3=res/2/resK;u4=repeat/2/repeatK;u5=hysteresis/2/hystK;combined=Math.hypot(typeA,u1,u2,u3,u4,u5);effective=typeA===0?Infinity:combined**4/(typeA**4/4);expanded=combined*coverage;if(scope!==null && scope>=0)reported=Math.max(expanded,scope);}
+      return {pi,meanDuc:pi,m1:readings[0],m2:readings[1],m3:readings[2],resolution:res,readings,mean,deviation:pi-mean,residual:readings[0]-mean,spread,repeat,hysteresis,stdev,count:3,degrees:Infinity,typeA,u1,u2,u3,u4,u5,combined,effective,expanded,scope,reported,certificateUncertainty:reportCalcNumber(point.uncertaintyOverride) ?? reported};
+    }
+    function reportCalcDisplay(value,unit,extra=0){
+      if(value===null || value===undefined || Number.isNaN(value))return '—';if(!Number.isFinite(value))return '∞';
+      const record=(reportRawWorkspace?.masters?.resolution || uncertaintyMasterResolutions).find(item=>String(item.values[0]).trim()===String(unit || ''));
+      const increment=String(record?.values[1] ?? '').trim(),parts=increment.toLowerCase().split('e'),precision=increment && Number(increment)>0?Math.min(12,Math.max(0,(parts[0].split('.')[1] || '').length-Number(parts[1] || 0)+extra)):6;
+      const rounded=Number(value.toFixed(precision));return (rounded===0?0:value).toFixed(precision);
+    }
+    function reportCalcInput(index,key,label,value){return `<label class="field">${escapeHtml(label)}<input type="number" min="0" step="any" id="reportCalc_${index}_${key}" value="${escapeHtml(String(value ?? ''))}" oninput="updateReportCalculations()"></label>`;}
+    function reportCalcDetails(entry,raw){
+      const data=raw.data,service=entry.device.serviceAt || (/^O\//i.test(entry.srf.srfNo)?'Onsite':'Lab'),prefix=service==='Onsite'?'BLR / O / ':'BLR / L / ';
+      const values=[['Certificate No',prefix+(data.certificateSuffix || '')],['Customer',entry.srf.customerName],['Address',entry.srf.customerAddress],['SRF No',entry.srf.srfNo],['Calibration at',service],['Date of receipt',reportDisplayDate(data.dateReceipt)],['Date of calibration',reportDisplayDate(data.dateCalibration)],['Recommended due',reportDisplayDate(data.dueDate)],['DUC condition',data.condition],['Calibration WI no',data.wiNo],['Code',data.methodCode],['Method',data.method],['Nomenclature',data.nomenclature],['Make',data.make],['Serial No',data.serialNo],['Code / ID',data.codeId],['Range',[data.rangeStart,data.rangeEnd].filter(value=>value!=='').join(' to ')+' '+(data.unitName || '')],['Resolution',(data.resolution || '')+' '+(data.unitName || '')],['Location',data.location],['Accuracy ±',(data.accuracy || '')+' '+(data.unitName || '')],['Temperature',data.temperature],['Humidity',data.humidity],['Temperature start / end',[data.temperatureStart,data.temperatureEnd].filter(Boolean).join(' / ')],['Humidity start / end',[data.humidityStart,data.humidityEnd].filter(Boolean).join(' / ')],['Standard instrument',(data.standard || []).slice(0,6).map((value,index)=>index===5?reportValidityDisplay(value):value).filter(Boolean).join(' · ')],['Parameter',data.parameter],['Calibrated by',data.calibratedBy],['Checked by',data.checkedBy],['Remarks',data.remarks]];
+      return `<dl class="reportDetailGrid">${values.map(([label,value])=>`<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value || '—')}</dd></div>`).join('')}</dl>`;
+    }
+    const reportCertificateDefaultNotes=[
+      '1. This calibration certificate refers only to the particular instrument/parameter detailed above.',
+      '2. Calibration due date mentioned as per customer request.',
+      '3. Nabl-133 guidelines are adopted for use of NABL symbol.',
+      '4. Unless otherwise specified the Measurement Data reported is "As Found"-Without any adjustment.',
+      '5. Corrections/erasing invalidate the calibration certificate, except for the final page or part provided for incorporation of additional data.',
+      '6. Expanded Measurement Uncertainty reported is at approximately 95.45% confidence level with k=2. Units of measurement results and uncertainty are the same as the selected range unless otherwise indicated.',
+      '7. Conformity statement is given only if requested by the customer.',
+      '8. Certificate issued is only for scientific or industrial purposes only.'
+    ].join('\n');
+    function reportCertificateSheet(entry,raw,data,points) {
+      const d=raw.data,unit=d.unitName || '', service=entry.device.serviceAt || (/^O\//i.test(entry.srf.srfNo)?'Onsite':'Lab');
+      const value=x=>escapeHtml(String(x || '—'));
+      const cell=(label,x)=>`<div><strong>${escapeHtml(label)}</strong><span>${value(x)}</span></div>`;
+      const std=['Nomenclature','Make / Model','Serial No','Range','Traceable No.','Validity'];
+      const rows=d.readings.map((row,i)=>!reportCompleteReading(row)?'':`<tr><td>${i+1}</td>${['pi','m1','m2','m3','mean','deviation','repeat','hysteresis'].map(key=>`<td id="rc_${i}_${key}">—</td>`).join('')}<td><span id="rc_${i}_certificateUncertainty">—</span> <button type="button" class="quotationIconButton" aria-label="Edit expanded uncertainty for reading ${i+1}" title="Edit expanded uncertainty" onclick="toggleCertificateUncertainty(${i})">✎</button><input type="number" min="0" step="any" id="reportCalc_${i}_uncertaintyOverride" value="${escapeHtml(points[i].uncertaintyOverride)}" oninput="updateReportCalculations()" hidden aria-label="Expanded uncertainty override for reading ${i+1}"></td></tr>`).join('');
+      return `<article class="reportCertificateSheet"><h2>CERTIFICATE OF CALIBRATION</h2><div class="certificateMeta">${cell('Certificate No',('BLR / '+(service==='Onsite'?'O':'L')+' / '+(d.certificateSuffix || '')))}${cell('SRF No',entry.srf.srfNo)}${cell('Customer name & address',[entry.srf.customerName,entry.srf.customerAddress].filter(Boolean).join('\n'))}${reportRawField('ulr','ULR No',data.ulr)}${cell('Date of receipt',reportDisplayDate(d.dateReceipt))}${reportRawField('issueDate','Date of issue',data.issueDate,{type:'date'})}${cell('Date of calibration',reportDisplayDate(d.dateCalibration))}${cell('Recommended calibration due',reportDisplayDate(d.dueDate))}${cell('Calibration done at',service)}${cell('Condition of DUC on receipt',d.condition)}${cell('Calibration WI no',d.wiNo)}${cell('Code',d.methodCode)}${cell('Method used',d.method)}</div><h3>DEVICE UNDER CALIBRATION (DUC) DETAILS</h3><div class="certificateMeta">${cell('Nomenclature',d.nomenclature)}${cell('Serial No',d.serialNo)}${cell('Make',d.make)}${cell('Code / ID No',d.codeId)}${cell('Range',[d.rangeStart,d.rangeEnd].filter(v=>v!=null && v!=='').join(' to ')+' '+unit)}${cell('Resolution',(d.resolution || '')+' '+unit)}${cell('Instrument location',d.location)}${cell('Accuracy (±)',(d.accuracy || '')+' '+unit)}</div><h3>STANDARD (STD) INSTRUMENT USED</h3><div class="tableWrap"><table><thead><tr>${std.map(x=>`<th>${escapeHtml(x)}</th>`).join('')}</tr></thead><tbody><tr>${std.map((_,i)=>`<td>${value(i===5?reportValidityDisplay(d.standard?.[i]):d.standard?.[i])}</td>`).join('')}</tr></tbody></table></div><div class="certificateMeta">${cell('Environmental condition · Temperature',d.temperature)}${cell('Humidity',d.humidity)}</div><h3>CALIBRATION RESULTS</h3><p>Parameter: ${value(d.parameter)} · All readings are in ${value(unit)}</p><div class="tableWrap"><table><thead><tr><th>Sl. No.</th><th>DUC Pi</th><th>M1 (UP)</th><th>M2 (DOWN)</th><th>M3 (UP)</th><th>Mean Ps</th><th>Deviation</th><th>Repeatability (max)</th><th>Hysteresis (max)</th><th>Expanded uncertainty (±)</th></tr></thead><tbody>${rows}</tbody></table></div><p class="reportCalcNote">Expanded uncertainty uses the larger of calculated uncertainty and scope from the Uncertainty view. A dash means inputs are missing or raw data changed; open Uncertainty to review. The pencil permits an override; clear it to restore the calculation.</p><div class="certificateMeta">${reportRawField('conversionFactor','Conversion factor',data.conversionFactor)}${cell('Remarks',d.remarks)}${cell('Calibrated by',d.calibratedBy)}${reportRawField('reviewedBy','Reviewed & authorized by',data.reviewedBy)}${reportRawField('reviewerRole','Reviewer role',data.reviewerRole)}</div><label class="field reportCertificateNotes">Certificate remarks (review before issuing)<textarea id="raw_certificateNotes" rows="8" maxlength="5000">${escapeHtml(data.certificateNotes===undefined?reportCertificateDefaultNotes:data.certificateNotes)}</textarea></label><p class="certificateEnd">** End of Certificate **</p></article>`;
+    }
+    const reportUncertaintyColumns=[
+      ['Parameter','parameter'],['DUC reading','pi'],['Mean DUC','meanDuc'],['T1','m1'],['T2','m2'],['T3','m3'],['Mean standard Xa','mean'],['Deviation Pi − Ps','deviation'],['Xi − Xa','residual'],['Std dev S','stdev'],['n','count'],['Type A Ua','typeA'],
+      ['Uncertainty of STD','standardUncertainty'],['STD factor','standardCoverage'],['U1','u1'],['Accuracy of STD','standardAccuracy'],['Accuracy divisor','accuracyDivisor'],['U2','u2'],['Resolution of DUC','resolution'],['Resolution divisor','resolutionDivisor'],['U3','u3'],['Repeatability (max)','repeat'],['Repeat divisor','repeatDivisor'],['U4','u4'],['Hysteresis (max)','hysteresis'],['Hysteresis divisor','hysteresisDivisor'],['U5','u5'],['Degrees of freedom','degrees'],['Combined uncertainty Uc','combined'],['Effective degrees of freedom','effective'],['Coverage factor','coverage'],['Expanded uncertainty Ue','expanded'],['Scope of accreditation','scope'],['Reported uncertainty','reported']
+    ];
+    function reportUncertaintySheet(raw,points,master,deviceMaster,pointMasters){
+      const inputs={pi:'piOverride',m1:'m1Override',m2:'m2Override',m3:'m3Override',resolution:'resolutionOverride',repeat:'repeatOverride',hysteresis:'hysteresisOverride',standardUncertainty:'standardUncertainty',standardCoverage:'standardCoverage',standardAccuracy:'standardAccuracy',accuracyDivisor:'accuracyDivisor',resolutionDivisor:'resolutionDivisor',repeatDivisor:'repeatDivisor',hysteresisDivisor:'hysteresisDivisor',coverage:'coverage',scope:'scope'};
+      const common=[['standardUncertainty','Uncertainty of standard'],['standardAccuracy','Accuracy of standard'],['scope','Scope of accreditation']];
+      const record=master.record?.values || [], identity=[record[0],record[1],record[2] && 'Serial: '+record[2],record[4] && 'Traceable: '+record[4],record[5] && 'Validity: '+reportValidityDisplay(record[5])].filter(Boolean).map(escapeHtml).join(' · ');
+      const count=raw.data.readings.filter(row=>reportCompleteReading(row) && Object.keys(reportDevicePointDefaults(deviceMaster,row)).length).length;
+      const origin=`<section class="reportMasterSource"><strong>Source: Standard Instrument Used</strong><p>${identity || 'No unique standard selected'}</p><p>Master unit: ${escapeHtml(master.unit || 'Not set')} · Reading unit: ${escapeHtml(raw.data.unitName || 'Not set')}</p><div class="reportMasterSourceValues">${common.map(([key,label])=>`<span>${escapeHtml(label)}: <strong>${escapeHtml(master.values[key] ?? 'Not available')}</strong> ${master.values[key]!==undefined?escapeHtml(master.unit || ''):''}</span>`).join('')}</div><small>${escapeHtml(master.message)} Values missing from the master retain any previously saved calculation value. Previously saved values without an explicit override follow the current master.</small><p><strong>Device uncertainty master:</strong> ${escapeHtml(deviceMaster.message)}${deviceMaster.record?' '+count+' reading(s) matched.':''}</p></section>`;
+      return `<p class="reportCalcNote">Pressure gauge uncertainty · All measurement values use ${escapeHtml(raw.data.unitName || 'the selected unit')}. Master values fill each reading automatically. Use a pencil to change a value, then save.</p>${origin}<section class="quotationSection"><h3>Values shared by all readings</h3><div class="formGrid">${common.map(([key,label])=>`<label class="field"><span>${escapeHtml(label)} <button type="button" class="inlineEditButton" aria-label="Edit ${escapeHtml(label)} for all readings" title="Edit for all readings" onclick="editReportCommon('${key}')">✎</button></span><input type="number" min="0" step="any" id="reportCommon_${key}" ${points.every((p,i)=>pointMasters[i]?.[key]!==undefined && !p.manualFields.includes(key) && p[key]===pointMasters[i][key])?'class="reportMasterValue"':''} value="${escapeHtml(points.every(p=>p[key]===points[0]?.[key])?points[0]?.[key] || '':'')}" placeholder="Varies or not available" readonly oninput="applyReportCommonField('${key}')"><small id="reportCommonOrigin_${key}">${points.some(p=>p.manualFields.includes(key))?'Includes manual override':points.every((p,i)=>pointMasters[i]?.[key]!==undefined && p[key]===pointMasters[i][key])?'From uncertainty or standard master':'Previously saved or not available'}</small></label>`).join('')}</div><div class="formActions"><button type="button" class="secondaryButton compactButton" onclick="resetReportMasterValues()">Use master values</button></div><p id="reportCommonMessage" role="status"></p></section><div class="tableWrap reportUncertaintyTable"><table><thead><tr>${reportUncertaintyColumns.map(([label])=>`<th>${escapeHtml(label)}</th>`).join('')}<th>Action</th></tr></thead><tbody>${raw.data.readings.map((row,i)=>{if(!reportCompleteReading(row))return '';return `<tr>${reportUncertaintyColumns.map(([label,key])=>{const field=inputs[key];if(field){const source=({pi:row.pi,m1:row.m1,m2:row.m2,m3:row.m3,resolution:raw.data.resolution})[key];const v=points[i][field] || (source ?? '');const fromMaster=pointMasters[i]?.[field]!==undefined && !points[i].manualFields.includes(field) && points[i][field]===pointMasters[i][field],fromDevice=reportDevicePointDefaults(deviceMaster,row)[field]!==undefined;return `<td><input type="number" step="any" ${['pi','m1','m2','m3'].includes(key)?'':'min="0"'} id="reportCalc_${i}_${field}" value="${escapeHtml(String(v))}" ${fromMaster?`class="reportMasterValue" title="${fromDevice?'From device uncertainty master':'From standard instrument master'}"`:''} ${source!==undefined?`data-source="${escapeHtml(String(source))}"`:''} aria-label="${escapeHtml(label)} reading ${i+1}" oninput="markReportRowManual(${i},'${field}',this.value);updateReportCalculations()" disabled></td>`;}if(key==='parameter')return `<td>${escapeHtml(raw.data.parameter || '—')}</td>`;if(key==='count')return '<td>3</td>';if(key==='degrees')return '<td>∞</td>';return `<td id="rc_${i}_${key}">—</td>`;}).join('')}<td><button type="button" class="quotationIconButton" id="reportRowEdit_${i}" aria-label="Edit uncertainty reading ${i+1}" title="Edit reading" onclick="toggleUncertaintyRow(${i})">✎</button></td></tr>`;}).join('')}</tbody></table></div><p class="reportCalcNote">Blue input cells come from the device uncertainty master or standard instrument master. Pencil edits apply only to this calculation; the master and original raw data remain unchanged. Formula cells remain calculated. Effective degrees of freedom follow the workbook denominator of 4.</p>`;
+    }
+    function applyReportCommonValues(){
+      const keys=['standardUncertainty','standardAccuracy','scope'],values=Object.fromEntries(keys.map(key=>[key,formValue('reportCommon_'+key)]));
+      if(keys.some(key=>values[key]==='' || !Number.isFinite(Number(values[key])) || Number(values[key])<0)){document.getElementById('reportCommonMessage').textContent='Enter a valid non-negative value in each of the three fields.';return;}
+      reportCalculationSelection.points.forEach((point,index)=>{keys.forEach(key=>{markReportRowManual(index,key,values[key]);point[key]=values[key];const input=document.getElementById('reportCalc_'+index+'_'+key);if(input)input.value=values[key];});});
+      updateReportCalculations();document.getElementById('reportCommonMessage').textContent='Applied to all readings. Select Save uncertainty data to keep these values.';
+    }
+    function markReportRowManual(index,key,value){
+      if(!reportDeviceMasterFields.includes(key))return;
+      const selection=reportCalculationSelection,point=selection?.points[index];if(!point)return;
+      const master=selection.pointMasters[index]?.[key],same=master!==undefined && value!=='' && Number(value)===Number(master);
+      point.manualFields=point.manualFields.filter(field=>field!==key);if(!same)point.manualFields.push(key);
+      const input=document.getElementById('reportCalc_'+index+'_'+key);if(input){input.classList.toggle('reportMasterValue',same);input.title=same?(reportDevicePointDefaults(selection.deviceMaster,selection.raw.data.readings[index])[key]!==undefined?'From device uncertainty master':'From standard instrument master'):'Manual override for this calculation';}
+    }
+    function editReportCommon(key){const input=document.getElementById('reportCommon_'+key);input.readOnly=false;input.focus();}
+    function applyReportCommonField(key){
+      const input=document.getElementById('reportCommon_'+key),value=input.value.trim();
+      if(value!=='' && (!Number.isFinite(Number(value)) || Number(value)<0))return;
+      reportCalculationSelection.points.forEach((point,index)=>{markReportRowManual(index,key,value);point[key]=value;const field=document.getElementById('reportCalc_'+index+'_'+key);if(field)field.value=value;});
+      updateReportCalculations();document.getElementById('reportCommonMessage').textContent='Updated all readings. Save uncertainty data to keep the change.';
+    }
+    function resetReportMasterValues(){
+      const selection=reportCalculationSelection,keys=[...new Set(selection.pointMasters.flatMap(point=>Object.keys(point)))];
+      if(!keys.length){document.getElementById('reportCommonMessage').textContent=selection.deviceMaster.message;return;}
+      selection.points.forEach((point,index)=>Object.entries(selection.pointMasters[index]).forEach(([key,value])=>{point[key]=value;markReportRowManual(index,key,point[key]);const field=document.getElementById('reportCalc_'+index+'_'+key);if(field)field.value=point[key];}));
+      keys.forEach(key=>{const input=document.getElementById('reportCommon_'+key);if(input)input.value=selection.points.every(point=>point[key]===selection.points[0][key])?selection.points[0][key]:'';});
+      updateReportCalculations();document.getElementById('reportCommonMessage').textContent='Master values applied. Save uncertainty data to keep the change.';
+    }
+    function toggleCertificateUncertainty(index){const input=document.getElementById('reportCalc_'+index+'_uncertaintyOverride');input.hidden=!input.hidden;if(!input.hidden)input.focus();}
+    function toggleUncertaintyRow(index){const button=document.getElementById('reportRowEdit_'+index),row=button.closest('tr'),editing=button.getAttribute('aria-pressed')!=='true';row.querySelectorAll('input').forEach(input=>{input.disabled=!editing;});button.setAttribute('aria-pressed',String(editing));button.title=editing?'Finish editing':'Edit reading';if(editing)row.querySelector('input')?.focus();}
+    function captureUncertaintyMaster(){
+      const selection=reportCalculationSelection;if(!selection || selection.mode!=='uncertainty')return;updateReportCalculations();
+      const raw=selection.raw.data;uncertaintyMasters=reportRawWorkspace.masters.uncertainty || [];uncertaintyMasterResolutions=reportRawWorkspace.masters.resolution || [];uncertaintyMasterUnits=uncertaintyMasterResolutions.map(row=>row.values[0]);uncertaintyMasterDevices=(reportRawWorkspace.masters.duc || []).map(row=>row.values[0]);
+      const points=raw.readings.flatMap((reading,index)=>{if(!reportCompleteReading(reading))return [];const point=selection.points[index],reference=Object.assign(newUncertaintyMasterPoint(),point,{pi:reading.pi,m1:point.m1Override || reading.m1,m2:point.m2Override || reading.m2,m3:point.m3Override || reading.m3,resolution:point.resolutionOverride || raw.resolution || ''});return [Object.fromEntries(uncertaintyMasterInputs.map(([key])=>[key,String(reference[key] ?? '')]))];});
+      uncertaintyMasterDraft={id:0,revision:'',device:raw.nomenclature || selection.entry.device.nomenclature || '',unit:raw.unitName || '',standardCode:raw.standard?.[6] || '',points};renderUncertaintyMasterEditor();
+    }
+    function openReportCalculation(index,mode){
+      const entry=reportRawEntries()[index],raw=entry && reportRawRecord(entry);if(!reportHasReadings(raw) || !reportIsPressureGauge(entry,raw))return;
+      reportCertificatePdfPreview=null;reportCertificatePreviewGeneration++;
+      const saved=reportCalcRecord(entry),data=saved?.data || {},stale=!!saved && Number(data.rawRevision)!==Number(raw.revision),master=reportStandardMasterDefaults(raw),deviceMaster=reportDeviceMasterForRaw(raw,entry);
+      const devicePoints=raw.data.readings.map(row=>{const point=reportDevicePointDefaults(deviceMaster,row);if(point.standardUncertainty===undefined)delete point.standardCoverage;return point;});
+      const pointMasters=devicePoints.map(point=>Object.assign({},master.values,point));
+      const points=raw.data.readings.map((_,i)=>{const point=Object.assign({},reportCalcDefaults,data.points?.[i] || {});point.manualFields=Array.isArray(point.manualFields)?point.manualFields.slice():[];Object.entries(pointMasters[i]).forEach(([key,value])=>{if(key!=='standardUncertainty' && !point.manualFields.includes(key))point[key]=value;});if(pointMasters[i].standardUncertainty!==undefined && devicePoints[i].standardUncertainty===undefined && Number(point.standardCoverage)!==2)delete pointMasters[i].standardUncertainty;if(pointMasters[i].standardUncertainty!==undefined && !point.manualFields.includes('standardUncertainty'))point.standardUncertainty=pointMasters[i].standardUncertainty;return point;});
+      if(master.values.standardUncertainty!==undefined && points.some((point,i)=>devicePoints[i].standardUncertainty===undefined && Number(point.standardCoverage)!==2))master.message+=' Standard instrument uncertainty is specified at k=2; rows with a different standard factor retain their saved value.';
+      reportCalculationSelection={entry,raw,saved,index,mode,points,stale,master,deviceMaster,pointMasters};
+      const title=mode==='certificate'?'Certificate':'Uncertainty';
+      const missing=raw.data.readings.reduce((count,row,i)=>count+(reportCompleteReading(row) && reportMeasurement(row,points[i],raw.data.resolution).certificateUncertainty===null?1:0),0);
+      setContent(`<div class="moduleHeader"><div><h2>${title}</h2><p>Pressure gauge · ${escapeHtml(entry.srf.srfNo)} · Draft</p></div><button type="button" class="secondaryButton" onclick="renderReportRawList()">Back to SRFs</button></div><form id="reportCalculationForm" onsubmit="saveReportCalculation(event)">${stale?'<p role="alert" class="reportCalcNote">Raw data changed after these uncertainty inputs were saved. Review the values in Uncertainty and save them again before using the calculated uncertainty.</p>':mode==='certificate' && missing?`<p role="alert" class="reportCalcNote">Expanded uncertainty is missing for ${missing} reading(s). ${escapeHtml(master.message)} Enter missing values in Uncertainty and save; the DUC resolution must also be entered in raw data.</p>`:''}${mode==='certificate'?reportCertificateSheet(entry,raw,data,points):reportUncertaintySheet(raw,points,master,deviceMaster,pointMasters)}<p id="reportCalculationMessage" role="alert"></p><div class="formActions"><button class="primaryButton" type="submit">Save ${title.toLowerCase()} data</button>${mode==='certificate'?'<button class="secondaryButton" type="button" onclick="showReportCertificatePdfPreview()">PDF Preview</button>':'<button class="secondaryButton" type="button" onclick="showReportWorkingPdfPreview(\'uncertainty\')">PDF Preview</button><button class="secondaryButton" type="button" onclick="captureUncertaintyMaster()">Capture as uncertainty master</button>'}<button class="secondaryButton" type="button" onclick="renderReportRawList()">Cancel</button></div>${mode==='certificate'?'<section id="reportCertificatePreview" hidden aria-label="Certificate PDF preview"><div class="moduleHeader"><div><h2>Certificate PDF Preview</h2><p>Draft preview of the current form values.</p><p id="reportCertificateDownloadName" aria-live="polite"></p></div><div class="formActions"><button type="button" class="primaryButton" id="reportCertificateDownload" onclick="downloadReportCertificatePdf()" disabled>Download PDF</button><button type="button" class="secondaryButton" onclick="closeReportCertificatePreview()">Close preview</button></div></div><div id="reportCertificatePages" class="reportCertificatePages" role="status"></div></section>':reportWorkingPdfPreviewMarkup('Uncertainty')}</form>`);
+      updateReportCalculations();
+    }
+    function updateReportCalculations(){
+      const selection=reportCalculationSelection;if(!selection)return;
+      selection.raw.data.readings.forEach((reading,i)=>{
+        const point=selection.points[i];for(const key of Object.keys(reportCalcDefaults)){const element=document.getElementById('reportCalc_'+i+'_'+key);if(element && !element.disabled){const source=element.dataset?.source;point[key]=source!==undefined && source!=='' && element.value!=='' && Number(element.value)===Number(source)?'':element.value;}}
+        const result=reportMeasurement(reading,point,selection.raw.data.resolution);if(!result)return;
+        Object.keys(result).forEach(key=>{const element=document.getElementById('rc_'+i+'_'+key);if(element)element.textContent=key==='certificateUncertainty' && selection.stale && !point.uncertaintyOverride?'Review uncertainty':reportCalcDisplay(result[key],selection.raw.data.unitName,selection.mode==='uncertainty'?3:0);});
+        for(const [key,value] of [['repeatOverride',result.repeat],['hysteresisOverride',result.hysteresis]]){const field=document.getElementById('reportCalc_'+i+'_'+key);if(field && !point[key])field.placeholder=reportCalcDisplay(value,selection.raw.data.unitName,3);}
+      });
+      if(selection.mode==='uncertainty')for(const key of ['standardUncertainty','standardAccuracy','scope']){
+        const origin=document.getElementById('reportCommonOrigin_'+key),input=document.getElementById('reportCommon_'+key),fromMaster=selection.points.every((point,i)=>selection.pointMasters[i]?.[key]!==undefined && !point.manualFields.includes(key) && point[key]===selection.pointMasters[i][key]);
+        if(origin)origin.textContent=selection.points.some(point=>point.manualFields.includes(key))?'Includes manual override':fromMaster?'From uncertainty or standard master':'Previously saved or not available';
+        if(input){input.classList?.toggle('reportMasterValue',fromMaster);if(document.activeElement!==input)input.value=selection.points.every(point=>point[key]===selection.points[0]?.[key])?selection.points[0]?.[key] || '':'';}
+      }
+    }
+    function saveReportCalculation(event){
+      event.preventDefault();updateReportCalculations();const selection=reportCalculationSelection,old=selection.saved?.data || {},data={...old,points:selection.points};
+      if(selection.stale && selection.mode==='certificate'){document.getElementById('reportCalculationMessage').textContent='Review and save the uncertainty after the raw data change before saving the certificate.';return;}
+      for(const key of ['ulr','issueDate','conversionFactor','reviewedBy','reviewerRole','certificateNotes']){const element=document.getElementById('raw_'+key);if(element)data[key]=element.value;}
+      const button=event.currentTarget.querySelector('button[type="submit"]');button.disabled=true;
+      portalRpc.withSuccessHandler(function(result){if(!result?.success){button.disabled=false;document.getElementById('reportCalculationMessage').textContent=result?.message || 'Unable to save.';return;}loadReportRawWorkspace();}).withFailureHandler(function(){button.disabled=false;document.getElementById('reportCalculationMessage').textContent='Unable to contact the server.';}).saveReportCalculations({srfRow:selection.entry.srf.row,deviceId:selection.entry.device.reportDeviceId,unit:selection.entry.unit,rawRevision:selection.raw.revision,revision:selection.saved?.revision || 0,data},getSessionToken());
+    }
+    function createReportCertificatePdf(selection,metadata){
+      if(!window.jspdf?.jsPDF)throw new Error('PDF generator is unavailable. Refresh the page.');
+      const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});if(typeof doc.autoTable!=='function')throw new Error('PDF table generator is unavailable.');
+      const entry=selection.entry,d=selection.raw.data,unit=String(d.unitName || ''),service=entry.device.serviceAt || (/^O\//i.test(entry.srf.srfNo)?'Onsite':'Lab');
+      const val=value=>String(value ?? '').trim() || '—';let y=45,pageCell=null;
+      doc.setFont('times','bold');doc.setFontSize(11);doc.text('CERTIFICATE OF CALIBRATION',105,41,{align:'center'});
+      const table=(body,options={})=>{doc.autoTable({startY:y,margin:{left:5,right:5,top:45,bottom:8},theme:'grid',styles:{font:'times',fontSize:7.8,cellPadding:0.8,lineColor:[0,0,0],lineWidth:0.15,overflow:'linebreak',textColor:[0,0,0],minCellHeight:4.5},headStyles:{fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'bold',halign:'center',valign:'middle'},body,...options});y=doc.lastAutoTable.finalY;};
+      const band=text=>table([[{content:text,colSpan:4,styles:{fillColor:[178,178,178],fontStyle:'bold',halign:'center'}}]],{columnStyles:{0:{cellWidth:36},1:{cellWidth:84},2:{cellWidth:38},3:{cellWidth:42}}});
+      const columns={0:{cellWidth:36,fontStyle:'bold'},1:{cellWidth:84},2:{cellWidth:38,fontStyle:'bold'},3:{cellWidth:42}};
+      const customer='Customer Name & Address:\n'+[entry.srf.customerName,entry.srf.customerAddress].filter(Boolean).join('\n');
+      const certNo=`BLR / ${service==='Onsite'?'O':'L'} / ${d.certificateSuffix || ''}`;
+      table([['Certificate No:',certNo,'Page No:', ''],[{content:customer,rowSpan:4,colSpan:2,styles:{fontStyle:'bold',valign:'top'}},'ULR No:',val(metadata.ulr)],['Date of Receipt:',reportDisplayDate(d.dateReceipt)],['Date of Issue:',reportDisplayDate(metadata.issueDate)],['SRF No:',val(entry.srf.srfNo)],['Date of Calibration:',reportDisplayDate(d.dateCalibration),'Recomm Cal Due:',reportDisplayDate(d.dueDate)],['Calibration Done At:',service,'Condition of DUC on Receipt:',val(d.condition)]],{columnStyles:columns,didDrawCell:hook=>{if(hook.section==='body' && hook.row.index===0 && hook.column.index===3)pageCell={x:hook.cell.x+1.2,y:hook.cell.y+3.2,page:doc.internal.getCurrentPageInfo().pageNumber};}});
+      table([['Calibration WI no:',val(d.wiNo),val(d.methodCode),'Method Used:',val(d.method)]],{columnStyles:{0:{cellWidth:36,fontStyle:'bold'},1:{cellWidth:42},2:{cellWidth:42,halign:'center'},3:{cellWidth:38,fontStyle:'bold'},4:{cellWidth:42}}});
+      band('DEVICE UNDER CALIBRATION (DUC) DETAILS');
+      table([['Nomenclature:',val(d.nomenclature),'Serial No:',val(d.serialNo)],['Make:',val(d.make),'Code / ID No:',val(d.codeId)],['Range:',[d.rangeStart,d.rangeEnd].filter(v=>v!=null && v!=='').join(' to ')+' '+unit,'Resolution:',val(d.resolution)+' '+unit],['Instrument Location:',val(d.location),'Accuracy (+/-):',val(d.accuracy)+' '+unit]],{columnStyles:columns});
+      band('STANDARD (STD) INSTRUMENT USED');
+      const std=(d.standard || []).slice(0,6).concat(Array(6).fill('')).slice(0,6).map((value,index)=>val(index===5?reportValidityDisplay(value):value));
+      table([std],{head:[['Nomenclature','Make / Model','Serial No','Range','Traceable No.','Validity']],columnStyles:{0:{cellWidth:36},1:{cellWidth:32},2:{cellWidth:32},3:{cellWidth:20},4:{cellWidth:47},5:{cellWidth:33}},styles:{font:'times',fontSize:7.2,cellPadding:1,lineColor:[0,0,0],lineWidth:0.15,overflow:'linebreak',textColor:[0,0,0],minCellHeight:7,halign:'center',valign:'middle'},headStyles:{fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'bold',halign:'center',valign:'middle'}});
+      table([['Environmental Condition:','Temperature:',val(d.temperature),'Humidity:',val(d.humidity)]],{columnStyles:{0:{cellWidth:36,fontStyle:'bold'},1:{cellWidth:41,fontStyle:'bold'},2:{cellWidth:41},3:{cellWidth:41,fontStyle:'bold'},4:{cellWidth:41}},styles:{font:'times',fontSize:7.8,cellPadding:0.8,lineColor:[0,0,0],lineWidth:0.15,overflow:'linebreak',textColor:[0,0,0],minCellHeight:4.5,halign:'center',valign:'middle'}});
+      table([['Calibration Results:','','','']],{theme:'plain',columnStyles:columns,styles:{font:'times',fontSize:7.8,cellPadding:0.8,lineWidth:0,overflow:'linebreak',textColor:[0,0,0],minCellHeight:4.5}});
+      table([['Parameter:',val(d.parameter),'All readings are in:',val(unit)]],{columnStyles:columns});
+      const dataRows=d.readings.flatMap((row,index)=>{const point=selection.points[index],result=reportMeasurement(row,point,d.resolution);if(!result)return [];const shown=key=>reportCalcDisplay(result[key],unit);const uncertainty=selection.stale && !point.uncertaintyOverride?'Review':shown('certificateUncertainty');return [[String(index+1),shown('pi'),shown('m1'),shown('m2'),shown('m3'),shown('mean'),shown('deviation'),shown('repeat'),shown('hysteresis'),uncertainty]];});
+      const span=(content,rowSpan=2)=>({content,rowSpan,styles:{valign:'middle'}});
+      table(dataRows,{theme:'grid',head:[[span('Sl.No'),span('DUC Readings\nPi'),{content:'Standard Meter Readings',colSpan:3},span('Mean value\n(M1+M2+M3)/3 Ps'),span('Deviation\nPi-Ps'),span('Repeatability\n(max)'),span('Hysteresis\n(Max)'),span('Expanded Measurement\nUncertainty (+/-)')],['M1 (UP)','M2 (DOWN)','M3 (UP)']],columnStyles:{0:{cellWidth:9},1:{cellWidth:26},2:{cellWidth:20},3:{cellWidth:20},4:{cellWidth:20},5:{cellWidth:21},6:{cellWidth:17},7:{cellWidth:21},8:{cellWidth:20},9:{cellWidth:26}},styles:{font:'times',fontSize:7.1,cellPadding:0.65,lineColor:[0,0,0],lineWidth:0.15,overflow:'linebreak',textColor:[0,0,0],halign:'center',minCellHeight:4.5},headStyles:{fillColor:[255,255,255],textColor:[0,0,0],fontStyle:'bold',halign:'center',valign:'middle',lineWidth:0.15},bodyStyles:{lineWidth:0.15},rowPageBreak:'avoid'});
+      const room=height=>{if(y+height>287){doc.addPage();y=45;}};
+      room(8);doc.setFont('times','bold');doc.setFontSize(8);doc.text('Conversion Factor: '+val(metadata.conversionFactor),105,y+3,{align:'center'});y+=5;
+      doc.text('Remarks:',5,y+3);y+=4;doc.setFont('times','normal');doc.setFontSize(7.3);
+      let notes=metadata.certificateNotes===undefined?reportCertificateDefaultNotes:metadata.certificateNotes;
+      if(notes===reportCertificateDefaultNotes && selection.points.some(point=>reportCalcNumber(point.coverage)!==2))notes=notes.replace(/6\. Expanded Measurement Uncertainty[^\n]*/, '6. Review the expanded uncertainty coverage factor in the uncertainty record.');
+      const remarks=[d.remarks,notes].filter(Boolean).join('\n');
+      for(const paragraph of remarks.split('\n')){const lines=doc.splitTextToSize(paragraph,199);for(const line of lines){room(3.1);doc.text(line,5,y+2.5);y+=3.1;}}
+      room(23);y+=4;doc.setFont('times','bold');doc.text('** End of Certificate **',105,y+3,{align:'center'});y+=9;
+      doc.text('Calibrated by',25,y+3,{align:'center'});doc.text('Reviewed & Authorized by',170,y+3,{align:'center'});y+=8;
+      doc.text(val(d.calibratedBy),25,y+3,{align:'center'});doc.text(val(metadata.reviewedBy),170,y+3,{align:'center'});y+=4;if(metadata.reviewerRole)doc.text(metadata.reviewerRole,170,y+3,{align:'center'});
+      if(pageCell){doc.setPage(pageCell.page);doc.setFont('times','normal');doc.setFontSize(7.8);doc.text(String(pageCell.page).padStart(2,'0')+' of '+String(doc.internal.getNumberOfPages()).padStart(2,'0'),pageCell.x,pageCell.y);}
+      return doc;
+    }
+    function reportCertificatePdfFileName(srfNo,ulr){
+      const part=(value,fallback)=>String(value || '').trim().replace(/[\\/:*?"<>|\x00-\x1f]+/g,'-').replace(/\s+/g,'-').replace(/[. ]+$/g,'') || fallback;
+      return part(srfNo,'SRF')+'_'+part(ulr,'NO-ULR')+'.pdf';
+    }
+    async function showReportCertificatePdfPreview(){
+      const selection=reportCalculationSelection;if(!selection || selection.mode!=='certificate')return;
+      const generation=++reportCertificatePreviewGeneration;reportCertificatePdfPreview=null;
+      updateReportCalculations();const preview=document.getElementById('reportCertificatePreview'),host=document.getElementById('reportCertificatePages'),button=document.getElementById('reportCertificateDownload'),nameLabel=document.getElementById('reportCertificateDownloadName');
+      button.disabled=true;nameLabel.textContent='';preview.hidden=false;host.textContent='Preparing PDF preview…';preview.scrollIntoView({behavior:'smooth',block:'start'});
+      let pdf;try{
+        const metadata=Object.fromEntries(['ulr','issueDate','conversionFactor','reviewedBy','reviewerRole','certificateNotes'].map(key=>[key,formValue('raw_'+key)]));
+        const doc=createReportCertificatePdf(selection,metadata),fileName=reportCertificatePdfFileName(selection.entry.srf.srfNo,metadata.ulr),renderer=await loadInvoicePdfRenderer();
+        if(!host.isConnected || generation!==reportCertificatePreviewGeneration)return;
+        pdf=await renderer.getDocument({data:new Uint8Array(doc.output('arraybuffer')),isEvalSupported:false}).promise;
+        if(!host.isConnected || generation!==reportCertificatePreviewGeneration)return;
+        host.innerHTML='';for(let i=1;i<=pdf.numPages;i++){
+          if(!host.isConnected || generation!==reportCertificatePreviewGeneration)return;
+          const page=await pdf.getPage(i),viewport=page.getViewport({scale:1.6}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.setAttribute('role','img');canvas.setAttribute('aria-label','Certificate preview page '+i+' of '+pdf.numPages);host.appendChild(canvas);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;page.cleanup();
+        }
+        if(!host.isConnected || generation!==reportCertificatePreviewGeneration)return;
+        reportCertificatePdfPreview={doc,fileName};nameLabel.textContent='File name: '+fileName;button.disabled=false;
+      }catch(error){if(host.isConnected && generation===reportCertificatePreviewGeneration)host.textContent=error.message || 'Unable to display certificate PDF preview.';}
+      finally{if(pdf)await pdf.destroy();}
+    }
+    function downloadReportCertificatePdf(){
+      if(!reportCertificatePdfPreview)return;
+      try{reportCertificatePdfPreview.doc.save(reportCertificatePdfPreview.fileName);}catch(error){alert(error.message || 'Unable to download the certificate PDF.');}
+    }
+    function closeReportCertificatePreview(){reportCertificatePreviewGeneration++;reportCertificatePdfPreview=null;const preview=document.getElementById('reportCertificatePreview');if(preview)preview.hidden=true;}
+
+    let reportWorkingPdfPreview=null,reportWorkingPdfGeneration=0;
+    function reportWorkingPdfPreviewMarkup(title){
+      return `<section id="reportWorkingPreview" hidden aria-label="${escapeHtml(title)} PDF preview"><div class="moduleHeader"><div><h2>${escapeHtml(title)} PDF Preview</h2><p>Draft preview of the current form values. Preview again after making changes.</p><p id="reportWorkingDownloadName" aria-live="polite"></p></div><div class="formActions"><button type="button" class="primaryButton" id="reportWorkingDownload" onclick="downloadReportWorkingPdf()" disabled>Download PDF</button><button type="button" class="secondaryButton" onclick="closeReportWorkingPreview()">Close preview</button></div></div><div id="reportWorkingPages" class="reportCertificatePages" role="status"></div></section>`;
+    }
+    function reportWorkingPdfName(entry,kind){
+      const clean=value=>String(value || '').trim().replace(/[\\/:*?"<>|\x00-\x1f]+/g,'-').replace(/\s+/g,'-').replace(/[. ]+$/g,'') || 'unknown';
+      return [clean(entry.srf.srfNo),clean(entry.device.serialNo || entry.device.idNo || entry.device.nomenclature || 'device'),'unit-'+entry.unit,kind].join('_')+'.pdf';
+    }
+    function reportWorkingPdfDocument(orientation='portrait'){
+      if(!window.jspdf?.jsPDF)throw new Error('PDF generator is unavailable. Refresh the page.');
+      const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation,compress:true});
+      if(typeof doc.autoTable!=='function')throw new Error('PDF table generator is unavailable.');return doc;
+    }
+    function createReportRawPdf(entry,d){
+      const doc=reportWorkingPdfDocument(),unit=d.unitName || '',service=entry.device.serviceAt || (/^O\//i.test(entry.srf.srfNo)?'Onsite':'Lab');
+      const val=value=>String(value ?? '').trim() || '-',standard=(d.standard || []).slice(0,6).concat(Array(6).fill('')).slice(0,6).map((value,i)=>val(i===5?reportValidityDisplay(value):value));let y=15;
+      doc.setFont('times','bold');doc.setFontSize(12);doc.text('CERTIFICATE OF CALIBRATION - RAW DATA',105,11,{align:'center'});
+      const table=(body,options={})=>{doc.autoTable({startY:y,margin:{left:6,right:6,top:12,bottom:10},theme:'grid',styles:{font:'times',fontSize:8,cellPadding:1.1,lineColor:[0,0,0],lineWidth:.15,overflow:'linebreak',textColor:[0,0,0]},headStyles:{fillColor:[235,235,235],textColor:[0,0,0],fontStyle:'bold',halign:'center'},body,...options});y=doc.lastAutoTable.finalY;};
+      const columns={0:{cellWidth:36,fontStyle:'bold'},1:{cellWidth:81},2:{cellWidth:38,fontStyle:'bold'},3:{cellWidth:43}};
+      const band=text=>table([[{content:text,colSpan:4,styles:{fillColor:[210,210,210],fontStyle:'bold',halign:'center'}}]],{columnStyles:columns});
+      table([['Certificate No:',`BLR / ${service==='Onsite'?'O':'L'} / ${d.certificateSuffix || ''}`,'SRF No:',val(entry.srf.srfNo)],['Customer Name & Address:',[entry.srf.customerName,entry.srf.customerAddress].filter(Boolean).join('\n'),'Date of Receipt:',val(reportDisplayDate(d.dateReceipt))],['Date of Calibration:',val(reportDisplayDate(d.dateCalibration)),'Recomm Cal Due:',val(reportDisplayDate(d.dueDate))],['Calibration Done At:',service,'Condition of DUC on Receipt:',val(d.condition)],['Calibration WI no:',val(d.wiNo),'Code:',val(d.methodCode)],['Method Used:',{content:val(d.method),colSpan:3}]],{columnStyles:columns});
+      band('DEVICE UNDER CALIBRATION (DUC) DETAILS');
+      table([['Nomenclature:',val(d.nomenclature),'Serial No:',val(d.serialNo)],['Make:',val(d.make),'Code / ID No:',val(d.codeId)],['Range:',[d.rangeStart,d.rangeEnd].filter(v=>v!=='' && v!=null).join(' to ')+' '+unit,'Resolution:',val(d.resolution)+' '+unit],['Instrument Location:',val(d.location),'Accuracy (+/-):',val(d.accuracy)+' '+unit]],{columnStyles:columns});
+      band('STANDARD (STD) INSTRUMENT USED');
+      table([standard],{head:[['Nomenclature','Make / Model','Serial No','Range','Traceable No.','Validity']],styles:{font:'times',fontSize:7.3,cellPadding:1,lineColor:[0,0,0],lineWidth:.15,halign:'center',overflow:'linebreak'}});
+      table([['Environmental Condition:','Temperature:',val(d.temperature),'Humidity:',val(d.humidity)],['','Start: '+val(d.temperatureStart),'End: '+val(d.temperatureEnd),'Start: '+val(d.humidityStart),'End: '+val(d.humidityEnd)]],{styles:{font:'times',fontSize:7.6,cellPadding:1,lineColor:[0,0,0],lineWidth:.15,halign:'center',overflow:'linebreak'}});
+      band('CALIBRATION RESULTS');
+      table([['Parameter:',val(d.parameter),'All readings are in:',val(unit)]],{columnStyles:columns});
+      const rows=(d.readings || []).map((row,i)=>{const nums=['m1','m2','m3'].map(key=>reportCalcNumber(row[key])),complete=nums.every(value=>value!==null),mean=complete?nums.reduce((a,b)=>a+b,0)/3:null,pi=reportCalcNumber(row.pi);return [String(i+1),val(row.pi),val(row.m1),val(row.m2),val(row.m3),mean===null?'-':reportCalcDisplay(mean,unit),mean===null || pi===null?'-':reportCalcDisplay(pi-mean,unit)];});
+      table(rows,{head:[['Sl. No.','DUC reading Pi','M1 (UP)','M2 (DOWN)','M3 (UP)','Mean Ps','Deviation Pi - Ps']],styles:{font:'times',fontSize:8,cellPadding:1,lineColor:[0,0,0],lineWidth:.15,halign:'center',overflow:'linebreak'},rowPageBreak:'avoid'});
+      table([['Remarks:',{content:val(d.remarks),colSpan:3}],['Calibrated by:',val(d.calibratedBy),'Checked by:',val(d.checkedBy)]],{columnStyles:columns});return doc;
+    }
+    function createReportUncertaintyPdf(selection){
+      const doc=reportWorkingPdfDocument('landscape'),entry=selection.entry,d=selection.raw.data,unit=d.unitName || '',columns=reportUncertaintyColumns.slice(2),groups=[];
+      for(let i=0;i<columns.length;i+=8)groups.push(columns.slice(i,i+8));
+      const inputKeys={standardUncertainty:'standardUncertainty',standardCoverage:'standardCoverage',standardAccuracy:'standardAccuracy',accuracyDivisor:'accuracyDivisor',resolutionDivisor:'resolutionDivisor',repeatDivisor:'repeatDivisor',hysteresisDivisor:'hysteresisDivisor',coverage:'coverage'};
+      const clean=value=>String(value ?? '').replaceAll('∞','Infinity').replaceAll('—','-').replaceAll('−','-');
+      groups.forEach((group,groupIndex)=>{
+        if(groupIndex)doc.addPage();
+        const header=()=>{doc.setFont('times','bold');doc.setFontSize(11);doc.text('PRESSURE GAUGE - UNCERTAINTY',148.5,9,{align:'center'});doc.setFont('times','normal');doc.setFontSize(8);doc.text('SRF: '+String(entry.srf.srfNo || '-')+'   Device: '+String(d.nomenclature || entry.device.nomenclature || '-')+'   Unit: '+String(unit || '-'),8,15);doc.text('Columns '+(groupIndex+1)+' of '+groups.length,289,15,{align:'right'});if(selection.stale)doc.text('Raw data changed: review and save uncertainty.',8,20);};
+        const body=(d.readings || []).flatMap((row,i)=>{const point=selection.points[i],result=reportMeasurement(row,point,d.resolution);if(!result)return [];const item=key=>inputKeys[key]?clean(point[inputKeys[key]] || '-'):key==='parameter'?clean(d.parameter || '-'):clean(reportCalcDisplay(result[key],unit,3));return [[clean(d.parameter || '-'),item('pi'),...group.map(([,key])=>item(key))]];});
+        doc.autoTable({startY:selection.stale?23:19,margin:{left:7,right:7,top:selection.stale?23:19,bottom:10},head:[['Parameter','DUC reading',...group.map(([label])=>clean(label))]],body,theme:'grid',styles:{font:'times',fontSize:7,cellPadding:1.2,lineWidth:.15,lineColor:[0,0,0],textColor:[0,0,0],halign:'center',valign:'middle',overflow:'linebreak'},headStyles:{fillColor:[225,225,225],textColor:[0,0,0],fontStyle:'bold'},rowPageBreak:'avoid',didDrawPage:header});
+      });return doc;
+    }
+    async function showReportWorkingPdfPreview(kind){
+      const entry=kind==='raw'?reportRawSelection:reportCalculationSelection?.entry;if(!entry || (kind==='uncertainty' && reportCalculationSelection?.mode!=='uncertainty'))return;
+      const generation=++reportWorkingPdfGeneration;reportWorkingPdfPreview=null;
+      const preview=document.getElementById('reportWorkingPreview'),host=document.getElementById('reportWorkingPages'),button=document.getElementById('reportWorkingDownload'),name=document.getElementById('reportWorkingDownloadName');
+      button.disabled=true;name.textContent='';preview.hidden=false;host.textContent='Preparing PDF preview…';preview.scrollIntoView({behavior:'smooth',block:'start'});
+      let pdf;try{
+        if(kind==='uncertainty')updateReportCalculations();
+        const doc=kind==='raw'?createReportRawPdf(entry,currentReportRawData()):createReportUncertaintyPdf(reportCalculationSelection),fileName=reportWorkingPdfName(entry,kind),renderer=await loadInvoicePdfRenderer();
+        if(!host.isConnected || generation!==reportWorkingPdfGeneration)return;
+        pdf=await renderer.getDocument({data:new Uint8Array(doc.output('arraybuffer')),isEvalSupported:false}).promise;
+        if(!host.isConnected || generation!==reportWorkingPdfGeneration)return;
+        host.innerHTML='';for(let i=1;i<=pdf.numPages;i++){
+          if(!host.isConnected || generation!==reportWorkingPdfGeneration)return;
+          const page=await pdf.getPage(i),viewport=page.getViewport({scale:1.6}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);canvas.setAttribute('role','img');canvas.setAttribute('aria-label',(kind==='raw'?'Raw data':'Uncertainty')+' preview page '+i+' of '+pdf.numPages);host.appendChild(canvas);await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;page.cleanup();
+        }
+        if(!host.isConnected || generation!==reportWorkingPdfGeneration)return;
+        reportWorkingPdfPreview={doc,fileName};name.textContent='File name: '+fileName;button.disabled=false;
+      }catch(error){if(host.isConnected && generation===reportWorkingPdfGeneration)host.textContent=error.message || 'Unable to display PDF preview.';}
+      finally{if(pdf)await pdf.destroy();}
+    }
+    function downloadReportWorkingPdf(){if(reportWorkingPdfPreview)try{reportWorkingPdfPreview.doc.save(reportWorkingPdfPreview.fileName);}catch(error){alert(error.message || 'Unable to download the PDF.');}}
+    function closeReportWorkingPreview(){reportWorkingPdfGeneration++;reportWorkingPdfPreview=null;const preview=document.getElementById('reportWorkingPreview');if(preview)preview.hidden=true;}
+
     function openModule(name, code) {
+      if (code === "RP") { loadReportRawWorkspace(); return; }
       if (code === "IN") { loadInvoices(); return; }
       setContent(`
         <div class="moduleDetail">
@@ -3102,7 +3569,7 @@ const CURRENT_USER = window.portalContext.user;
             <label class="field" for="quotationItemCount">Items / Total Quantity<input id="quotationItemCount" type="text" readonly></label>
             <label class="field" for="quotationDiscountPercent">
               Overall Discount %
-              <input id="quotationDiscountPercent" type="number" min="0" max="100" step="0.01" value="${escapeHtml(currentQuotationDraft && currentQuotationDraft.discountPercent || '')}" oninput="updateQuotationDiscountSummary()">
+              <input id="quotationDiscountPercent" type="number" min="0" max="100" step="0.01" value="${escapeHtml(currentQuotationDraft && !quotationItems.some(function(item) { return quotationItemDiscountAmount(item) > 0; }) && currentQuotationDraft.discountPercent || '')}" oninput="updateQuotationDiscountSummary()">
               <small id="quotationDiscountHelp">Use either this overall discount or individual item discounts.</small>
             </label>
 
@@ -3419,7 +3886,7 @@ const CURRENT_USER = window.portalContext.user;
         charges: charges,
         subTotal: totals.subTotal,
         standardChargesTotal: totals.standardChargesTotal,
-        discountPercent: totals.discountPercent,
+        discountPercent: overallDiscount,
         discountAmount: totals.discountAmount,
         taxableTotal: totals.taxableTotal,
         gstPercent: totals.gstPercent,
@@ -5414,6 +5881,7 @@ const CURRENT_USER = window.portalContext.user;
     function collectDeviceInputs() {
       return srfDevices.map(function(device, index) {
         return {
+          reportDeviceId: device.reportDeviceId || '',
           quotationItemIndex: device.quotationItemIndex,
           quotationGrouped: device.quotationGrouped,
           nomenclature: formValue("device_" + index + "_nomenclature"),
@@ -8345,7 +8813,7 @@ const CURRENT_USER = window.portalContext.user;
         margin: { top: letterheadPageTop(letterheadType), left: 12, right: 12, bottom: 29 },
         head: [["Nomenclature", "Make / Model", "Serial No", "Range", "Traceable to / No.", "Validity"]],
         body: report.standards.length ? report.standards.map(function(row) {
-          return [row[0] || "", row[1] || "", row[2] || "", row[3] || "", row[4] || "", row[5] || ""];
+          return [row[0] || "", row[1] || "", row[2] || "", row[3] || "", row[4] || "", reportValidityDisplay(row[5])];
         }) : [["-", "-", "-", "-", "-", "-"]],
         theme: "grid",
         styles: { fontSize: 6, cellPadding: 1.2, lineColor: [148, 163, 184], lineWidth: 0.15 },
@@ -8508,7 +8976,7 @@ const CURRENT_USER = window.portalContext.user;
 
           <h3 class="letterheadSectionTitle">STANDARD (STD) INSTRUMENT USED</h3>
           <table class="letterheadStandards"><thead><tr><th>Nomenclature</th><th>Make / Model</th><th>Serial No</th><th>Range</th><th>Traceable to / No.</th><th>Validity</th></tr></thead>
-            <tbody>${standards.map(function(row) { return "<tr>" + row.slice(0, 6).map(function(value) { return "<td>" + escapeHtml(value || "") + "</td>"; }).join("") + "</tr>"; }).join("")}</tbody>
+            <tbody>${standards.map(function(row) { return "<tr>" + row.slice(0, 6).map(function(value,index) { return "<td>" + escapeHtml((index===5?reportValidityDisplay(value):value) || "") + "</td>"; }).join("") + "</tr>"; }).join("")}</tbody>
           </table>
 
           <p><strong>Environmental Condition:</strong> Temperature ${escapeHtml(report.temperature || "-")} | Humidity ${escapeHtml(report.humidity || "-")}</p>
