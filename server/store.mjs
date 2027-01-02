@@ -91,8 +91,10 @@ export async function transaction(token, work, {salary=false,mainTables}={}) {
       params.push(mainTables);
     }
     const [records]=await conn.query(
-      'SELECT r.scope_name,r.table_name,r.row_no,r.cells FROM portal_rows r JOIN portal_tables t USING(scope_name,table_name) WHERE '+
-      filter+' ORDER BY t.id,r.row_no',params);
+      'SELECT t.id AS table_id,r.scope_name,r.table_name,r.row_no,r.cells FROM portal_rows r JOIN portal_tables t USING(scope_name,table_name) WHERE '+
+      filter,params);
+    // Sort metadata in the application so MySQL does not sort large JSON payloads.
+    records.sort((a,b)=>a.table_id-b.table_id || a.row_no-b.row_no);
     for (const {scope_name,table_name,row_no,cells} of records) {
       const table=books[scope_name].getSheetByName(table_name) || books[scope_name].insertSheet(table_name);
       table.rows[row_no-1]=cells; table.width=Math.max(table.width,cells.length);
